@@ -7,6 +7,8 @@ from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
+from waypoint_api.models import Base
+
 config = context.config
 
 if config.config_file_name is not None:
@@ -17,7 +19,7 @@ if not database_url:
     raise RuntimeError("DATABASE_URL is not configured")
 config.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
 
-target_metadata = None
+target_metadata = Base.metadata
 
 
 def run_migrations(connection: Connection) -> None:

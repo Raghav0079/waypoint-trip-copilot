@@ -5,6 +5,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy.exc import OperationalError
 
 from waypoint_api import main
+from waypoint_api.database import DatabaseNotConfiguredError
 
 
 @pytest.fixture
@@ -41,7 +42,7 @@ async def test_readyz_reports_unavailable_when_database_is_missing(
     client: AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async def database_missing() -> None:
-        raise RuntimeError("DATABASE_URL is not configured")
+        raise DatabaseNotConfiguredError("DATABASE_URL is not configured")
 
     monkeypatch.setattr(main, "check_database", database_missing)
 

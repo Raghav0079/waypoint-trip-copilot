@@ -1,23 +1,30 @@
 import { z } from "zod";
 
 const currencySchema = z.string().regex(/^[A-Z]{3}$/);
+const nonEmptyStringSchema = z.string().trim().min(1);
+const tripRequestShape = {
+  destination: z.string().trim().min(1).max(200),
+  start: z.iso.date(),
+  end: z.iso.date(),
+  budget_total: z.number().finite().nonnegative().lt(100000000000000),
+  currency: currencySchema.default("INR"),
+  pace: z.enum(["relaxed", "balanced", "packed"]),
+  preferences: z.array(nonEmptyStringSchema),
+  constraints: z.array(nonEmptyStringSchema),
+};
 
 export const TripRequestSchema = z
-  .object({
-    destination: z.string().trim().min(1),
-    start: z.iso.date(),
-    end: z.iso.date(),
-    budget_total: z.number().finite().nonnegative(),
-    currency: currencySchema.default("INR"),
-    pace: z.enum(["relaxed", "balanced", "packed"]),
-    preferences: z.array(z.string()),
-    constraints: z.array(z.string()),
-  })
+  .object(tripRequestShape)
   .strict()
   .refine((trip) => trip.end > trip.start, {
     message: "end must be after start",
     path: ["end"],
   });
+
+export const TripResponseSchema = TripRequestSchema.safeExtend({
+  id: z.uuid(),
+  created_at: z.iso.datetime({ offset: true }),
+});
 
 export const OptionSchema = z
   .object({
@@ -50,5 +57,6 @@ export const ItineraryDaySchema = z
   .strict();
 
 export type TripRequest = z.infer<typeof TripRequestSchema>;
+export type TripResponse = z.infer<typeof TripResponseSchema>;
 export type Option = z.infer<typeof OptionSchema>;
 export type ItineraryDay = z.infer<typeof ItineraryDaySchema>;

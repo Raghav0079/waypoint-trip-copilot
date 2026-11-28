@@ -1,6 +1,7 @@
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
+from uuid import UUID
 
 from pydantic import (
     AwareDatetime,
@@ -16,6 +17,25 @@ from pydantic import (
 NonEmptyString = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
+def parse_iso_date(value: object) -> date:
+    if isinstance(value, datetime):
+        raise ValueError("must be a date without a time")
+    if isinstance(value, date):
+        return value
+    if isinstance(value, str):
+        try:
+            parsed = date.fromisoformat(value)
+        except ValueError as exc:
+            raise ValueError("must be an ISO 8601 date") from exc
+        if parsed.isoformat() != value:
+            raise ValueError("must be an ISO 8601 date")
+        return parsed
+    raise ValueError("must be an ISO 8601 date")
+
+
+ISODate = Annotated[date, BeforeValidator(parse_iso_date)]
+
+
 def parse_money(value: object) -> Decimal:
     if isinstance(value, bool) or not isinstance(value, (Decimal, int, float)):
         raise ValueError("must be a JSON number")
@@ -25,7 +45,11 @@ def parse_money(value: object) -> Decimal:
     return amount
 
 
-Money = Annotated[Decimal, BeforeValidator(parse_money), Field(ge=0)]
+Money = Annotated[
+    Decimal,
+    BeforeValidator(parse_money),
+    Field(ge=0, max_digits=18, decimal_places=4),
+]
 
 
 class StrictModel(BaseModel):
@@ -33,20 +57,30 @@ class StrictModel(BaseModel):
 
 
 class TripRequest(StrictModel):
-    destination: NonEmptyString
-    start: date
-    end: date
+    destination: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=200),
+    ]
+    start: ISODate
+    end: ISODate
     budget_total: Money
     currency: str = Field(default="INR", pattern=r"^[A-Z]{3}$")
     pace: Literal["relaxed", "balanced", "packed"]
-    preferences: list[str]
-    constraints: list[str]
+    preferences: list[NonEmptyString]
+    constraints: list[NonEmptyString]
 
     @model_validator(mode="after")
     def end_must_follow_start(self) -> "TripRequest":
         if self.end <= self.start:
             raise ValueError("end must be after start")
         return self
+
+
+class TripResponse(TripRequest):
+    model_config = ConfigDict(extra="forbid", strict=True, from_attributes=True)
+
+    id: UUID
+    created_at: AwareDatetime
 
 
 class Option(StrictModel):
