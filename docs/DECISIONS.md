@@ -1,0 +1,17 @@
+# Decisions
+
+## 2026-11-28: Keep provider facts outside the LLM lane
+
+The LLM may draft itineraries, assumptions, and explanations, but option prices and terms must come from an API or user-submitted data. Shared schemas require a source URL and checked timestamp so unsupported options are rejected at the boundary.
+
+## 2026-11-28: Use portable PostgreSQL configuration
+
+The application reads PostgreSQL connectivity only from `DATABASE_URL` and uses SQLAlchemy's async engine. No Cloud SQL-specific database features are required, so the database can move to another managed PostgreSQL provider.
+
+## 2026-11-28: Require explicit cost inputs for cloud provisioning
+
+Cloud SQL machine tier and billing budget values have no Terraform defaults. Infrastructure is configuration-only until the operator explicitly chooses those values and runs Terraform.
+
+## 2026-11-28: Separate process and dependency health
+
+`/healthz` checks that the API process responds; `/readyz` additionally verifies PostgreSQL connectivity. This lets the platform distinguish a live process from an instance ready to serve database-dependent traffic.

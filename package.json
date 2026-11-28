@@ -1,0 +1,10 @@
+{
+  "name": "waypoint-trip-copilot",
+  "private": true,
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "schemas:typecheck": "npm run typecheck --workspace @waypoint/schemas"
+  }
+}
