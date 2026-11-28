@@ -12,6 +12,14 @@ The application reads PostgreSQL connectivity only from `DATABASE_URL` and uses 
 
 Cloud SQL machine tier and billing budget values have no Terraform defaults. Infrastructure is configuration-only until the operator explicitly chooses those values and runs Terraform.
 
+## 2026-11-28: Authenticate CI with Workload Identity Federation
+
+GitHub Actions exchanges its OIDC token for a narrowly scoped deployment service account, restricted to this repository's `main` branch. No service-account key is stored in GitHub or the repository.
+
+## 2026-11-28: Deploy migrations as a Cloud Run job
+
+The deployment workflow updates and runs a dedicated Cloud Run migration job before updating API and web services. The job uses the same API image and Secret Manager database URL as the API, avoiding a direct database credential in GitHub Actions.
+
 ## 2026-11-28: Separate process and dependency health
 
 `/healthz` checks that the API process responds; `/readyz` additionally verifies PostgreSQL connectivity. This lets the platform distinguish a live process from an instance ready to serve database-dependent traffic.

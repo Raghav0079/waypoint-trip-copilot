@@ -14,6 +14,7 @@ dist/
 *.tfstate
 *.tfstate.*
 .terraform/
-.terraform.lock.hcl
 *.log
 *.tsbuildinfo
+*.tfvars
+*.tfvars.json

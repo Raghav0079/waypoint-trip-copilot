@@ -26,3 +26,5 @@ Run API checks with `uv run --directory apps/api pytest`, `uv run --directory ap
 ## Infrastructure safety
 
 Terraform configuration is not applied automatically. Cloud SQL incurs ongoing charges; its machine tier, billing account, and monthly budget are required inputs without defaults. Budget alerts notify but do not cap spending. Review and explicitly provide those values before provisioning.
+
+See [`infra/terraform/README.md`](infra/terraform/README.md) for the provisioning gate and GitHub Actions setup.

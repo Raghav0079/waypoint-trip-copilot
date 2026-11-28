@@ -3,4 +3,8 @@
 node_modules
 **/node_modules
 **/.next
+**/.venv
+**/__pycache__
+.pytest_cache
+.terraform
 coverage
