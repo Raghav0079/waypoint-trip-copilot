@@ -23,3 +23,7 @@ The deployment workflow updates and runs a dedicated Cloud Run migration job bef
 ## 2026-11-28: Separate process and dependency health
 
 `/healthz` checks that the API process responds; `/readyz` additionally verifies PostgreSQL connectivity. This lets the platform distinguish a live process from an instance ready to serve database-dependent traffic.
+
+## 2026-11-28: Persist trip requests before itinerary generation
+
+The initial trip flow stores the validated request in PostgreSQL and returns its ID and creation time. Preferences and constraints remain JSON lists, and the request is not presented as an itinerary; drafting is a separate next step.
