@@ -1,0 +1,6 @@
+.git
+.next
+node_modules
+**/node_modules
+**/.next
+coverage

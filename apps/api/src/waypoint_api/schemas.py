@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 from pydantic import (
     AwareDatetime,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     HttpUrl,
@@ -15,15 +16,27 @@ from pydantic import (
 NonEmptyString = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
+def parse_money(value: object) -> Decimal:
+    if isinstance(value, bool) or not isinstance(value, (Decimal, int, float)):
+        raise ValueError("must be a JSON number")
+    amount = Decimal(str(value))
+    if not amount.is_finite():
+        raise ValueError("must be finite")
+    return amount
+
+
+Money = Annotated[Decimal, BeforeValidator(parse_money), Field(ge=0)]
+
+
 class StrictModel(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", strict=True)
 
 
 class TripRequest(StrictModel):
     destination: NonEmptyString
     start: date
     end: date
-    budget_total: Decimal = Field(ge=0)
+    budget_total: Money
     currency: str = Field(default="INR", pattern=r"^[A-Z]{3}$")
     pace: Literal["relaxed", "balanced", "packed"]
     preferences: list[str]
@@ -39,7 +52,7 @@ class TripRequest(StrictModel):
 class Option(StrictModel):
     kind: Literal["flight", "lodging"]
     label: NonEmptyString
-    total_price: Decimal = Field(ge=0)
+    total_price: Money
     currency: str = Field(pattern=r"^[A-Z]{3}$")
     cancellation: Literal["free", "partial", "non_refundable", "unknown"]
     travel_minutes: int | None = Field(default=None, ge=0)

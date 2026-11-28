@@ -2,9 +2,18 @@
   "name": "waypoint-trip-copilot",
   "private": true,
   "workspaces": [
-    "packages/*"
+    "packages/*",
+    "apps/web"
   ],
   "scripts": {
-    "schemas:typecheck": "npm run typecheck --workspace @waypoint/schemas"
+    "schemas:typecheck": "npm run typecheck --workspace @waypoint/schemas",
+    "web:lint": "npm run lint --workspace @waypoint/web",
+    "web:typecheck": "npm run typecheck --workspace @waypoint/web",
+    "api:lint": "uv run --directory apps/api ruff check .",
+    "api:typecheck": "uv run --directory apps/api mypy src",
+    "api:test": "uv run --directory apps/api pytest",
+    "lint": "npm run schemas:typecheck && npm run web:lint && npm run api:lint",
+    "typecheck": "npm run web:typecheck && npm run api:typecheck",
+    "test": "npm run api:test"
   }
 }
