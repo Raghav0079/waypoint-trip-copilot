@@ -16,3 +16,4 @@ dist/
 .terraform/
 .terraform.lock.hcl
 *.log
+*.tsbuildinfo
