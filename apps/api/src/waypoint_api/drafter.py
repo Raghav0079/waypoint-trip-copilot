@@ -261,6 +261,7 @@ async def draft_itinerary(
         "temperature": 0.2,
         "max_tokens": 4096,
         "stream": False,
+        "response_format": {"type": "json_object"},
     }
     if "nemotron-3.5" in model:
         payload["chat_template_kwargs"] = {"enable_thinking": False}
