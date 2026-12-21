@@ -89,7 +89,7 @@ Run single test: `uv run --directory apps/api pytest apps/api/tests/test_trips.p
 |----------|---------|-------------|
 | `DATABASE_URL` | API | PostgreSQL asyncpg connection string |
 | `NVIDIA_API_KEY` | API | Optional NVIDIA NIM API key (`nvapi-...`); falls back to deterministic baseline if unset |
-| `NVIDIA_NIM_MODEL` | API | Optional NVIDIA NIM model ID (default `nvidia/llama-3.1-70b-instruct`) |
+| `NVIDIA_NIM_MODEL` | API | Optional NVIDIA NIM model ID (default `nvidia/nemotron-3.5-lightning-30b-a3b`) |
 | `NVIDIA_NIM_BASE_URL` | API | Optional NVIDIA NIM base URL (default `https://integrate.api.nvidia.com/v1`) |
 | `POSTGRES_PASSWORD` | Docker Compose | Local DB password |
 | `POSTGRES_PORT` | Docker Compose | Local DB host port (default 5433) |

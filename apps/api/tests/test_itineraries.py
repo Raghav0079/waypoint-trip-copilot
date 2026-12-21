@@ -84,7 +84,7 @@ def make_draft(
         ],
         tradeoff_summary="Selected options leave INR 16,600.00 remaining.",
         generator="nvidia_nim",
-        model="nvidia/llama-3.1-70b-instruct",
+        model="nvidia/nemotron-3.5-lightning-30b-a3b",
         created_at=datetime(2027, 1, 3, 10, 0, tzinfo=UTC),
     )
 
@@ -148,7 +148,7 @@ async def test_create_itinerary_calls_nvidia_nim_when_configured(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("NVIDIA_API_KEY", "nvapi-test-key")
-    monkeypatch.setenv("NVIDIA_NIM_MODEL", "nvidia/llama-3.1-70b-instruct")
+    monkeypatch.setenv("NVIDIA_NIM_MODEL", "nvidia/nemotron-3.5-lightning-30b-a3b")
     trip_id = uuid.uuid4()
     option_id = uuid.uuid4()
     mocked_session.get.return_value = make_trip(trip_id)
@@ -201,7 +201,7 @@ async def test_create_itinerary_calls_nvidia_nim_when_configured(
     assert response.status_code == 201
     body = response.json()
     assert body["generator"] == "nvidia_nim"
-    assert body["model"] == "nvidia/llama-3.1-70b-instruct"
+    assert body["model"] == "nvidia/nemotron-3.5-lightning-30b-a3b"
     assert body["days"][0]["plan"] == ["Fly in on IndiGo 6E-204."]
     assert captured["url"] == "https://integrate.api.nvidia.com/v1/chat/completions"
     assert captured["headers"] == {

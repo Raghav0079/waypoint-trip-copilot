@@ -17,7 +17,7 @@ from waypoint_api.schemas import (
 )
 
 DEFAULT_NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
-DEFAULT_NVIDIA_MODEL = "nvidia/llama-3.1-70b-instruct"
+DEFAULT_NVIDIA_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
 DEFAULT_NVIDIA_TIMEOUT_SECONDS = 45.0
 
 
@@ -255,13 +255,15 @@ async def draft_itinerary(
     except ValueError:
         timeout_seconds = DEFAULT_NVIDIA_TIMEOUT_SECONDS
 
-    payload = {
+    payload: dict[str, object] = {
         "model": model,
         "messages": _build_messages(trip, selected_options, notes),
         "temperature": 0.2,
-        "max_tokens": 2048,
+        "max_tokens": 4096,
         "stream": False,
     }
+    if "nemotron-3.5" in model:
+        payload["chat_template_kwargs"] = {"enable_thinking": False}
     headers = {
         "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json",
