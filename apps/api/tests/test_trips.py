@@ -215,3 +215,17 @@ async def test_get_trip_reports_database_read_failure(
 
     assert response.status_code == 503
     assert response.json() == {"detail": "trip request could not be loaded"}
+
+
+async def test_delete_trip_removes_record(
+    client: AsyncClient, mocked_session: AsyncMock
+) -> None:
+    trip_id = uuid.uuid4()
+    record = make_trip_record(trip_id=trip_id)
+    mocked_session.get.return_value = record
+
+    response = await client.delete(f"/trips/{trip_id}")
+
+    assert response.status_code == 204
+    mocked_session.delete.assert_awaited_once_with(record)
+    mocked_session.commit.assert_awaited_once()

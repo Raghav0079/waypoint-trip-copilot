@@ -53,6 +53,30 @@ export const OptionResponseSchema = OptionSchema.safeExtend({
 
 export const OptionListSchema = z.array(OptionResponseSchema);
 
+const iataCodeSchema = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .regex(/^[A-Z]{3}$/, "IATA code must be 3 uppercase letters");
+
+export const OptionSearchRequestSchema = z
+  .object({
+    kind: z.enum(["flight", "lodging"]),
+    origin_code: iataCodeSchema.optional(),
+    destination_code: iataCodeSchema.optional(),
+    adults: z.number().int().min(1).max(9).default(1),
+    max_results: z.number().int().min(1).max(10).default(5),
+  })
+  .strict();
+
+export const OptionSearchResponseSchema = z
+  .object({
+    provider: z.enum(["amadeus", "sandbox"]),
+    is_live: z.boolean(),
+    options: z.array(OptionSchema),
+  })
+  .strict();
+
 export const ItineraryAssumptionSchema = z
   .object({
     label: nonEmptyStringSchema,
@@ -94,6 +118,8 @@ export type TripRequest = z.infer<typeof TripRequestSchema>;
 export type TripResponse = z.infer<typeof TripResponseSchema>;
 export type Option = z.infer<typeof OptionSchema>;
 export type OptionResponse = z.infer<typeof OptionResponseSchema>;
+export type OptionSearchRequest = z.infer<typeof OptionSearchRequestSchema>;
+export type OptionSearchResponse = z.infer<typeof OptionSearchResponseSchema>;
 export type ItineraryAssumption = z.infer<typeof ItineraryAssumptionSchema>;
 export type ItineraryDay = z.infer<typeof ItineraryDaySchema>;
 export type ItineraryDraftRequest = z.infer<typeof ItineraryDraftRequestSchema>;

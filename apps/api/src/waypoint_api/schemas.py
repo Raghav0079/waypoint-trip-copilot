@@ -139,6 +139,26 @@ class OptionResponse(Option):
     created_at: ISOAwareDatetime
 
 
+IATACode = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, to_upper=True, pattern=r"^[A-Z]{3}$"),
+]
+
+
+class OptionSearchRequest(StrictModel):
+    kind: Literal["flight", "lodging"]
+    origin_code: IATACode | None = None
+    destination_code: IATACode | None = None
+    adults: int = Field(default=1, ge=1, le=9)
+    max_results: int = Field(default=5, ge=1, le=10)
+
+
+class OptionSearchResponse(StrictModel):
+    provider: Literal["amadeus", "sandbox"]
+    is_live: bool
+    options: list[Option]
+
+
 class ItineraryAssumption(StrictModel):
     label: NonEmptyString
     detail: NonEmptyString

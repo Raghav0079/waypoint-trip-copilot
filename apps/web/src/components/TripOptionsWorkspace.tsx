@@ -1,12 +1,15 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import {
   OptionResponseSchema,
   OptionSchema,
+  OptionSearchRequestSchema,
+  OptionSearchResponseSchema,
   type ItineraryDraftResponse,
   type Option,
   type OptionResponse,
+  type OptionSearchResponse,
   type TripResponse,
 } from "@waypoint/schemas";
 import { TripItinerarySection } from "@/components/TripItinerarySection";
@@ -65,6 +68,8 @@ function cheapestOptionId(
     item.total_price < best.total_price ? item : best
   ).id;
 }
+
+const STALE_THRESHOLD_MS = 24 * 60 * 60 * 1000;
 
 function errorDetail(value: unknown): string | undefined {
   if (

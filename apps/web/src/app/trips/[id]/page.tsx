@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { DeleteTripButton } from "@/components/DeleteTripButton";
 import { TripOptionsWorkspace } from "@/components/TripOptionsWorkspace";
 import {
   fetchTripById,
@@ -68,9 +69,12 @@ export default async function TripWorkspacePage({
               {trip.start} to {trip.end}
             </p>
           </div>
-          <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium capitalize text-slate-700">
-            {trip.pace} pace
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium capitalize text-slate-700">
+              {trip.pace} pace
+            </span>
+            <DeleteTripButton tripId={trip.id} />
+          </div>
         </div>
 
         <dl className="mt-6 grid gap-4 border-t border-slate-100 pt-6 sm:grid-cols-3">

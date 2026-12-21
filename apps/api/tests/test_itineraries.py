@@ -343,3 +343,33 @@ async def test_list_itineraries_returns_saved_drafts(
     assert body[0]["selected_option_ids"] == [str(option_id)]
     assert body[0]["generator"] == "nvidia_nim"
     assert body[0]["days"][0]["day"] == 1
+
+
+async def test_delete_itinerary_removes_matching_draft(
+    client: AsyncClient,
+    mocked_session: AsyncMock,
+) -> None:
+    trip_id = uuid.uuid4()
+    draft = make_draft(trip_id)
+    mocked_session.get.side_effect = [make_trip(trip_id), draft]
+
+    response = await client.delete(f"/trips/{trip_id}/itineraries/{draft.id}")
+
+    assert response.status_code == 204
+    mocked_session.delete.assert_awaited_once_with(draft)
+    mocked_session.commit.assert_awaited_once()
+
+
+async def test_delete_itinerary_returns_404_when_draft_belongs_to_other_trip(
+    client: AsyncClient,
+    mocked_session: AsyncMock,
+) -> None:
+    trip_id = uuid.uuid4()
+    other_trip_id = uuid.uuid4()
+    draft = make_draft(other_trip_id)
+    mocked_session.get.side_effect = [make_trip(trip_id), draft]
+
+    response = await client.delete(f"/trips/{trip_id}/itineraries/{draft.id}")
+
+    assert response.status_code == 404
+    mocked_session.delete.assert_not_called()

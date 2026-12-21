@@ -17,11 +17,18 @@ from waypoint_api.database import (
 )
 from waypoint_api.drafter import ItineraryDraftingError, draft_itinerary
 from waypoint_api.models import ItineraryDraftRecord, TripOptionRecord, TripRecord
+from waypoint_api.providers import (
+    ProviderSearchError,
+    ProviderValidationError,
+    get_option_provider,
+)
 from waypoint_api.schemas import (
     ItineraryDraftRequest,
     ItineraryDraftResponse,
     Option,
     OptionResponse,
+    OptionSearchRequest,
+    OptionSearchResponse,
     TripRequest,
     TripResponse,
 )
@@ -117,6 +124,44 @@ async def get_trip(
     return TripResponse.model_validate(record)
 
 
+@app.delete("/trips/{trip_id}", status_code=204)
+async def delete_trip(
+    trip_id: UUID,
+    session: Annotated[AsyncSession, Depends(database_session)],
+) -> Response:
+    record = await _load_trip(trip_id, session)
+    try:
+        await session.delete(record)
+        await session.commit()
+    except SQLAlchemyError as exc:
+        await session.rollback()
+        logger.exception("Failed to delete trip %s", trip_id)
+        raise HTTPException(status_code=503, detail="trip could not be deleted") from exc
+
+    return Response(status_code=204)
+
+
+@app.post(
+    "/trips/{trip_id}/options/search",
+    response_model=OptionSearchResponse,
+    response_model_exclude_none=True,
+)
+async def search_trip_options(
+    trip_id: UUID,
+    search_request: OptionSearchRequest,
+    session: Annotated[AsyncSession, Depends(database_session)],
+) -> OptionSearchResponse:
+    trip = await _load_trip(trip_id, session)
+    provider = get_option_provider()
+    try:
+        return await provider.search(trip, search_request)
+    except ProviderValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except ProviderSearchError as exc:
+        logger.exception("Option provider search failed for trip %s", trip_id)
+        raise HTTPException(status_code=503, detail="option search failed") from exc
+
+
 @app.post(
     "/trips/{trip_id}/options",
     response_model=OptionResponse,
@@ -196,6 +241,27 @@ async def delete_trip_option(
         raise HTTPException(status_code=503, detail="trip option could not be deleted") from exc
 
     return Response(status_code=204)
+
+
+@app.post(
+    "/trips/{trip_id}/options/search",
+    response_model=OptionSearchResponse,
+    response_model_exclude_none=True,
+)
+async def search_trip_options(
+    trip_id: UUID,
+    search_request: OptionSearchRequest,
+    session: Annotated[AsyncSession, Depends(database_session)],
+) -> OptionSearchResponse:
+    trip = await _load_trip(trip_id, session)
+    provider = get_option_provider()
+    try:
+        return await provider.search(trip, search_request)
+    except ProviderValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except ProviderSearchError as exc:
+        logger.exception("Option provider search failed for trip %s", trip_id)
+        raise HTTPException(status_code=503, detail="option search failed") from exc
 
 
 @app.post(
@@ -294,3 +360,36 @@ async def list_trip_itineraries(
         ) from exc
 
     return [ItineraryDraftResponse.model_validate(record) for record in records]
+
+
+@app.delete("/trips/{trip_id}/itineraries/{itinerary_id}", status_code=204)
+async def delete_trip_itinerary(
+    trip_id: UUID,
+    itinerary_id: UUID,
+    session: Annotated[AsyncSession, Depends(database_session)],
+) -> Response:
+    await _load_trip(trip_id, session)
+    try:
+        record = await session.get(ItineraryDraftRecord, itinerary_id)
+    except SQLAlchemyError as exc:
+        logger.exception("Failed to load itinerary draft %s for trip %s", itinerary_id, trip_id)
+        raise HTTPException(
+            status_code=503,
+            detail="itinerary draft could not be loaded",
+        ) from exc
+
+    if record is None or record.trip_id != trip_id:
+        raise HTTPException(status_code=404, detail="itinerary draft not found")
+
+    try:
+        await session.delete(record)
+        await session.commit()
+    except SQLAlchemyError as exc:
+        await session.rollback()
+        logger.exception("Failed to delete itinerary draft %s for trip %s", itinerary_id, trip_id)
+        raise HTTPException(
+            status_code=503,
+            detail="itinerary draft could not be deleted",
+        ) from exc
+
+    return Response(status_code=204)
