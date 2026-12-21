@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Response
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,8 +15,8 @@ from waypoint_api.database import (
     close_database,
     get_database_session,
 )
-from waypoint_api.models import TripRecord
-from waypoint_api.schemas import TripRequest, TripResponse
+from waypoint_api.models import TripOptionRecord, TripRecord
+from waypoint_api.schemas import Option, OptionResponse, TripRequest, TripResponse
 
 logger = logging.getLogger(__name__)
 
@@ -88,11 +88,7 @@ async def list_trips(
     return [TripResponse.model_validate(record) for record in records]
 
 
-@app.get("/trips/{trip_id}", response_model=TripResponse)
-async def get_trip(
-    trip_id: UUID,
-    session: Annotated[AsyncSession, Depends(database_session)],
-) -> TripResponse:
+async def _load_trip(trip_id: UUID, session: AsyncSession) -> TripRecord:
     try:
         record = await session.get(TripRecord, trip_id)
     except SQLAlchemyError as exc:
@@ -101,5 +97,94 @@ async def get_trip(
 
     if record is None:
         raise HTTPException(status_code=404, detail="trip not found")
+    return record
 
+
+@app.get("/trips/{trip_id}", response_model=TripResponse)
+async def get_trip(
+    trip_id: UUID,
+    session: Annotated[AsyncSession, Depends(database_session)],
+) -> TripResponse:
+    record = await _load_trip(trip_id, session)
     return TripResponse.model_validate(record)
+
+
+@app.post(
+    "/trips/{trip_id}/options",
+    response_model=OptionResponse,
+    response_model_exclude_none=True,
+    status_code=201,
+)
+async def create_trip_option(
+    trip_id: UUID,
+    option: Option,
+    session: Annotated[AsyncSession, Depends(database_session)],
+) -> OptionResponse:
+    await _load_trip(trip_id, session)
+    record = TripOptionRecord(
+        trip_id=trip_id,
+        **option.model_dump(exclude={"source_url"}),
+        source_url=str(option.source_url),
+    )
+    try:
+        session.add(record)
+        await session.commit()
+        await session.refresh(record)
+    except SQLAlchemyError as exc:
+        await session.rollback()
+        logger.exception("Failed to persist option for trip %s", trip_id)
+        raise HTTPException(status_code=503, detail="trip option could not be saved") from exc
+
+    return OptionResponse.model_validate(record)
+
+
+@app.get(
+    "/trips/{trip_id}/options",
+    response_model=list[OptionResponse],
+    response_model_exclude_none=True,
+)
+async def list_trip_options(
+    trip_id: UUID,
+    session: Annotated[AsyncSession, Depends(database_session)],
+) -> list[OptionResponse]:
+    await _load_trip(trip_id, session)
+    statement = (
+        select(TripOptionRecord)
+        .where(TripOptionRecord.trip_id == trip_id)
+        .order_by(TripOptionRecord.created_at.desc())
+    )
+    try:
+        result = await session.scalars(statement)
+        records = result.all()
+    except SQLAlchemyError as exc:
+        logger.exception("Failed to list options for trip %s", trip_id)
+        raise HTTPException(status_code=503, detail="trip options could not be loaded") from exc
+
+    return [OptionResponse.model_validate(record) for record in records]
+
+
+@app.delete("/trips/{trip_id}/options/{option_id}", status_code=204)
+async def delete_trip_option(
+    trip_id: UUID,
+    option_id: UUID,
+    session: Annotated[AsyncSession, Depends(database_session)],
+) -> Response:
+    await _load_trip(trip_id, session)
+    try:
+        record = await session.get(TripOptionRecord, option_id)
+    except SQLAlchemyError as exc:
+        logger.exception("Failed to load option %s for trip %s", option_id, trip_id)
+        raise HTTPException(status_code=503, detail="trip option could not be loaded") from exc
+
+    if record is None or record.trip_id != trip_id:
+        raise HTTPException(status_code=404, detail="trip option not found")
+
+    try:
+        await session.delete(record)
+        await session.commit()
+    except SQLAlchemyError as exc:
+        await session.rollback()
+        logger.exception("Failed to delete option %s for trip %s", option_id, trip_id)
+        raise HTTPException(status_code=503, detail="trip option could not be deleted") from exc
+
+    return Response(status_code=204)

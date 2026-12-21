@@ -45,6 +45,14 @@ export const OptionSchema = z
   })
   .strict();
 
+export const OptionResponseSchema = OptionSchema.safeExtend({
+  id: TripIdSchema,
+  trip_id: TripIdSchema,
+  created_at: z.iso.datetime({ offset: true }),
+});
+
+export const OptionListSchema = z.array(OptionResponseSchema);
+
 export const ItineraryDaySchema = z
   .object({
     day: z.number().int().positive(),
@@ -63,4 +71,5 @@ export const ItineraryDaySchema = z
 export type TripRequest = z.infer<typeof TripRequestSchema>;
 export type TripResponse = z.infer<typeof TripResponseSchema>;
 export type Option = z.infer<typeof OptionSchema>;
+export type OptionResponse = z.infer<typeof OptionResponseSchema>;
 export type ItineraryDay = z.infer<typeof ItineraryDaySchema>;

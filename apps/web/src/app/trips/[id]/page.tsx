@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { fetchTripById } from "@/lib/api";
+import { TripOptionsWorkspace } from "@/components/TripOptionsWorkspace";
+import { fetchTripById, fetchTripOptions } from "@/lib/api";
 
 export const dynamic = "force-dynamic";
 
@@ -10,7 +11,10 @@ export default async function TripWorkspacePage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const result = await fetchTripById(id);
+  const [result, initialOptions] = await Promise.all([
+    fetchTripById(id),
+    fetchTripOptions(id),
+  ]);
 
   if (result.kind === "not_found") {
     notFound();
@@ -100,27 +104,21 @@ export default async function TripWorkspacePage({
         </p>
       </header>
 
-      <section className="mt-8 grid gap-6 sm:grid-cols-2">
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-          <h2 className="text-lg font-semibold text-slate-900">
-            Options &amp; trade-offs
-          </h2>
-          <p className="mt-2 text-sm leading-6 text-slate-600">
-            No flight or lodging options added yet. Verified options with
-            source links and checked timestamps will appear here for budget and
-            cancellation comparison.
-          </p>
-        </div>
+      <TripOptionsWorkspace
+        initialLoadError={initialOptions === null}
+        initialOptions={initialOptions ?? []}
+        trip={trip}
+      />
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-          <h2 className="text-lg font-semibold text-slate-900">
-            Itinerary draft
-          </h2>
-          <p className="mt-2 text-sm leading-6 text-slate-600">
-            Request saved to PostgreSQL. Day-by-day itinerary drafting and
-            explicit assumptions come next once options are ready.
-          </p>
-        </div>
+      <section className="mt-8 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+        <h2 className="text-lg font-semibold text-slate-900">
+          Itinerary draft
+        </h2>
+        <p className="mt-2 text-sm leading-6 text-slate-600">
+          Request saved to PostgreSQL. Day-by-day itinerary drafting and
+          explicit assumptions will be added in Phase 3 using the verified
+          options above.
+        </p>
       </section>
     </main>
   );

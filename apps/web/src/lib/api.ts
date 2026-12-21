@@ -1,5 +1,11 @@
 import { NextResponse } from "next/server";
-import { TripIdSchema, TripResponseSchema, type TripResponse } from "@waypoint/schemas";
+import {
+  OptionListSchema,
+  TripIdSchema,
+  TripResponseSchema,
+  type OptionResponse,
+  type TripResponse,
+} from "@waypoint/schemas";
 
 export function getWaypointApiUrl(): string {
   return process.env.WAYPOINT_API_URL ?? "http://127.0.0.1:8000";
@@ -14,6 +20,9 @@ export async function proxyApiJson(
       ...init,
       cache: "no-store",
     });
+    if (response.status === 204) {
+      return new NextResponse(null, { status: 204 });
+    }
     const responseBody: unknown = await response.json();
     return NextResponse.json(responseBody, { status: response.status });
   } catch (error) {
@@ -70,5 +79,28 @@ export async function fetchTripById(tripId: string): Promise<FetchTripResult> {
       kind: "unavailable",
       message: "Could not reach the trip service. Check that the API is running.",
     };
+  }
+}
+
+export async function fetchTripOptions(
+  tripId: string
+): Promise<OptionResponse[] | null> {
+  if (!TripIdSchema.safeParse(tripId).success) {
+    return null;
+  }
+
+  try {
+    const response = await fetch(`${getWaypointApiUrl()}/trips/${tripId}/options`, {
+      cache: "no-store",
+    });
+    if (!response.ok) {
+      return null;
+    }
+    const responseBody: unknown = await response.json();
+    const parsed = OptionListSchema.safeParse(responseBody);
+    return parsed.success ? parsed.data : null;
+  } catch (error) {
+    console.error(`Could not load options for trip ${tripId}`, error);
+    return null;
   }
 }

@@ -98,6 +98,14 @@ class Option(StrictModel):
     origin: Literal["api", "manual"]
 
 
+class OptionResponse(Option):
+    model_config = ConfigDict(extra="forbid", strict=True, from_attributes=True)
+
+    id: UUID
+    trip_id: UUID
+    created_at: AwareDatetime
+
+
 class ItineraryAssumption(StrictModel):
     label: NonEmptyString
     detail: NonEmptyString
