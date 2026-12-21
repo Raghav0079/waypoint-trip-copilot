@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useState } from "react";
 import {
   OptionResponseSchema,
   OptionSchema,
@@ -110,10 +110,6 @@ export function TripOptionsWorkspace({
       ? "Could not load existing options from the API."
       : null
   );
-
-  useEffect(() => {
-    setCheckedAt((current) => current || toLocalDateTimeInput(new Date()));
-  }, []);
 
   const selectedFlight =
     options.find((item) => item.id === selectedFlightId) ?? null;
@@ -573,17 +569,28 @@ export function TripOptionsWorkspace({
             </div>
 
             <div>
-              <label className="text-sm font-medium" htmlFor="option-checked">
-                Checked at (local time)
-              </label>
+              <div className="flex items-center justify-between">
+                <label className="text-sm font-medium" htmlFor="option-checked">
+                  Checked at (local time)
+                </label>
+                <button
+                  className="text-xs font-medium text-blue-700 hover:text-blue-800"
+                  onClick={() => setCheckedAt(toLocalDateTimeInput(new Date()))}
+                  type="button"
+                >
+                  Use now
+                </button>
+              </div>
               <input
                 className={fieldClassName}
                 id="option-checked"
                 onChange={(event) => setCheckedAt(event.target.value)}
-                required
                 type="datetime-local"
                 value={checkedAt}
               />
+              <p className="mt-1 text-xs text-slate-500">
+                Leave blank to record the current time when saving.
+              </p>
             </div>
           </div>
 

@@ -37,6 +37,25 @@ def parse_iso_date(value: object) -> date:
 ISODate = Annotated[date, BeforeValidator(parse_iso_date)]
 
 
+def parse_aware_datetime(value: object) -> datetime:
+    if isinstance(value, datetime):
+        parsed = value
+    elif isinstance(value, str):
+        try:
+            parsed = datetime.fromisoformat(value)
+        except ValueError as exc:
+            raise ValueError("must be an ISO 8601 datetime") from exc
+    else:
+        raise ValueError("must be an ISO 8601 datetime")
+
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise ValueError("must include a timezone offset")
+    return parsed
+
+
+ISOAwareDatetime = Annotated[AwareDatetime, BeforeValidator(parse_aware_datetime)]
+
+
 def parse_money(value: object) -> Decimal:
     if isinstance(value, bool) or not isinstance(value, (Decimal, int, float)):
         raise ValueError("must be a JSON number")
@@ -82,7 +101,7 @@ class TripResponse(TripRequest):
     model_config = ConfigDict(extra="forbid", strict=True, from_attributes=True)
 
     id: UUID
-    created_at: AwareDatetime
+    created_at: ISOAwareDatetime
 
 
 class Option(StrictModel):
@@ -94,7 +113,7 @@ class Option(StrictModel):
     travel_minutes: int | None = Field(default=None, ge=0)
     location_note: str | None = None
     source_url: HttpUrl
-    checked_at: AwareDatetime
+    checked_at: ISOAwareDatetime
     origin: Literal["api", "manual"]
 
 
@@ -103,7 +122,7 @@ class OptionResponse(Option):
 
     id: UUID
     trip_id: UUID
-    created_at: AwareDatetime
+    created_at: ISOAwareDatetime
 
 
 class ItineraryAssumption(StrictModel):
