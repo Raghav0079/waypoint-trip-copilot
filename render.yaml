@@ -1,0 +1,42 @@
+databases:
+  - name: waypoint-db
+    plan: free
+    postgresMajorVersion: "16"
+    databaseName: waypoint
+    user: waypoint
+
+services:
+  - type: web
+    name: waypoint-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./apps/api/Dockerfile
+    dockerContext: ./apps/api
+    healthCheckPath: /healthz
+    envVars:
+      - key: PORT
+        value: "8080"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: waypoint-db
+          property: connectionString
+      - key: NVIDIA_API_KEY
+        sync: false
+      - key: NVIDIA_NIM_MODEL
+        value: nvidia/nemotron-3.5-lightning-30b-a3b
+
+  - type: web
+    name: waypoint-web
+    runtime: docker
+    plan: free
+    dockerfilePath: ./apps/web/Dockerfile
+    dockerContext: .
+    healthCheckPath: /
+    envVars:
+      - key: PORT
+        value: "8080"
+      - key: WAYPOINT_API_HOST
+        fromService:
+          type: web
+          name: waypoint-api
+          property: host

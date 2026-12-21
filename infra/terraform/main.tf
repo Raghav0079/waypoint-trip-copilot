@@ -95,6 +95,10 @@ resource "google_iam_workload_identity_pool_provider" "github" {
   }
 
   attribute_condition = "assertion.repository == '${var.github_repository}' && assertion.ref == 'refs/heads/main'"
+
+  oidc {
+    issuer_uri = "https://token.actions.githubusercontent.com"
+  }
 }
 
 resource "google_service_account_iam_member" "github_deployer" {
@@ -292,9 +296,9 @@ resource "google_cloud_run_v2_service" "web" {
 }
 
 resource "google_cloud_run_v2_job" "migrate" {
-  project         = var.project_id
-  name            = "waypoint-migrate"
-  location        = var.region
+  project             = var.project_id
+  name                = "waypoint-migrate"
+  location            = var.region
   deletion_protection = true
 
   template {

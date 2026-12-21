@@ -55,7 +55,7 @@ jobs:
           terraform -chdir=infra/terraform validate
 
   deploy:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.GCP_PROJECT_ID != ''
     needs: validate
     runs-on: ubuntu-latest
     permissions:

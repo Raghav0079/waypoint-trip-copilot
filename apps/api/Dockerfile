@@ -15,4 +15,4 @@ RUN uv sync --frozen --no-dev
 ENV PATH="/app/.venv/bin:${PATH}"
 EXPOSE 8080
 
-CMD ["uvicorn", "waypoint_api.main:app", "--host", "0.0.0.0", "--port", "8080"]
+CMD ["sh", "-c", "alembic upgrade head && uvicorn waypoint_api.main:app --host 0.0.0.0 --port ${PORT:-8080}"]

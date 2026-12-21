@@ -10,7 +10,15 @@ import {
 } from "@waypoint/schemas";
 
 export function getWaypointApiUrl(): string {
-  return process.env.WAYPOINT_API_URL ?? "http://127.0.0.1:8000";
+  if (process.env.WAYPOINT_API_URL) {
+    return process.env.WAYPOINT_API_URL;
+  }
+  if (process.env.WAYPOINT_API_HOST) {
+    return process.env.WAYPOINT_API_HOST.includes("://")
+      ? process.env.WAYPOINT_API_HOST
+      : `https://${process.env.WAYPOINT_API_HOST}`;
+  }
+  return "http://127.0.0.1:8000";
 }
 
 export async function proxyApiJson(

@@ -28,3 +28,11 @@ Run API checks with `uv run --directory apps/api pytest`, `uv run --directory ap
 Terraform configuration is not applied automatically. Cloud SQL incurs ongoing charges; its machine tier, billing account, and monthly budget are required inputs without defaults. Budget alerts notify but do not cap spending. Review and explicitly provide those values before provisioning.
 
 See [`infra/terraform/README.md`](infra/terraform/README.md) for the provisioning gate and GitHub Actions setup.
+
+## Render deployment (free tier)
+
+[`render.yaml`](render.yaml) defines a Render Blueprint with `waypoint-api`, `waypoint-web`, and `waypoint-db` (PostgreSQL 16).
+
+1. In Render, choose **New + -> Blueprint** and select this GitHub repository.
+2. When prompted, enter `NVIDIA_API_KEY` (or leave empty to use the deterministic fallback drafter).
+3. Render free web services sleep after 15 minutes of inactivity (~30–60s cold start), and Render's free PostgreSQL instance expires 30 days after creation. For a free database without a 30-day limit, replace `DATABASE_URL` on `waypoint-api` with a Neon or Supabase PostgreSQL connection string (`apps/api` automatically normalizes `postgresql://` and `sslmode=require` for `asyncpg`).
