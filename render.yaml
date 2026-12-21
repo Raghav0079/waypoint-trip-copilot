@@ -35,8 +35,8 @@ services:
     envVars:
       - key: PORT
         value: "8080"
-      - key: WAYPOINT_API_HOST
+      - key: WAYPOINT_API_URL
         fromService:
           type: web
           name: waypoint-api
-          property: host
+          envVarKey: RENDER_EXTERNAL_URL
