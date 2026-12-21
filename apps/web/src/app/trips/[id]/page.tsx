@@ -1,7 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { TripOptionsWorkspace } from "@/components/TripOptionsWorkspace";
-import { fetchTripById, fetchTripOptions } from "@/lib/api";
+import {
+  fetchTripById,
+  fetchTripItineraries,
+  fetchTripOptions,
+} from "@/lib/api";
 
 export const dynamic = "force-dynamic";
 
@@ -11,9 +15,10 @@ export default async function TripWorkspacePage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const [result, initialOptions] = await Promise.all([
+  const [result, initialOptions, initialItineraries] = await Promise.all([
     fetchTripById(id),
     fetchTripOptions(id),
+    fetchTripItineraries(id),
   ]);
 
   if (result.kind === "not_found") {
@@ -105,21 +110,12 @@ export default async function TripWorkspacePage({
       </header>
 
       <TripOptionsWorkspace
+        initialItineraries={initialItineraries ?? []}
+        initialItinerariesLoadError={initialItineraries === null}
         initialLoadError={initialOptions === null}
         initialOptions={initialOptions ?? []}
         trip={trip}
       />
-
-      <section className="mt-8 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
-        <h2 className="text-lg font-semibold text-slate-900">
-          Itinerary draft
-        </h2>
-        <p className="mt-2 text-sm leading-6 text-slate-600">
-          Request saved to PostgreSQL. Day-by-day itinerary drafting and
-          explicit assumptions will be added in Phase 3 using the verified
-          options above.
-        </p>
-      </section>
     </main>
   );
 }

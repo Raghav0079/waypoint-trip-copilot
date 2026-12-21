@@ -71,7 +71,8 @@ def _summarize_budget(
         (
             f"- [{opt.kind}] {opt.label}: {opt.currency} {opt.total_price:,.2f}, "
             f"cancellation={opt.cancellation}, "
-            f"travel_minutes={opt.travel_minutes if opt.travel_minutes is not None else 'unknown'}, "
+            "travel_minutes="
+            f"{opt.travel_minutes if opt.travel_minutes is not None else 'unknown'}, "
             f"note={opt.location_note or 'none'}, "
             f"source_url={opt.source_url}, "
             f"checked_at={opt.checked_at.isoformat()}"
@@ -220,7 +221,8 @@ def _build_messages(
     user_prompt = (
         f"Trip details:\n"
         f"- Destination: {trip.destination}\n"
-        f"- Dates: {trip.start.isoformat()} to {trip.end.isoformat()} ({total_days} calendar days)\n"
+        f"- Dates: {trip.start.isoformat()} to {trip.end.isoformat()} "
+        f"({total_days} calendar days)\n"
         f"- Pace: {trip.pace}\n"
         f"- Budget: {trip.currency} {trip.budget_total:,.2f}\n"
         f"- Preferences: {', '.join(trip.preferences) if trip.preferences else 'none'}\n"

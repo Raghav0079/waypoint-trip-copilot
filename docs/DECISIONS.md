@@ -27,3 +27,7 @@ The deployment workflow updates and runs a dedicated Cloud Run migration job bef
 ## 2026-11-28: Persist trip requests before itinerary generation
 
 The initial trip flow stores the validated request in PostgreSQL and returns its ID and creation time. Preferences and constraints remain JSON lists, and the request is not presented as an itinerary; drafting is a separate next step.
+
+## 2026-12-21: Draft itineraries via NVIDIA NIM with persisted history and grounded options
+
+Phase 3 drafts day-by-day itineraries via NVIDIA NIM's OpenAI-compatible Chat Completions endpoint (`NVIDIA_API_KEY`, `NVIDIA_NIM_MODEL`), falling back to a deterministic local baseline when `NVIDIA_API_KEY` is unset. Drafts are persisted as history rows in `itinerary_drafts` linked to the selected `trip_options` IDs, and all prices, terms, and source URLs remain anchored to persisted options rather than LLM prose.

@@ -157,27 +157,29 @@ async def test_create_itinerary_calls_nvidia_nim_when_configured(
     mocked_session.scalars.return_value = scalar_result
 
     captured: dict[str, object] = {}
+    original_post = httpx.AsyncClient.post
 
     async def fake_post(
         self: httpx.AsyncClient,
-        url: str,
-        *,
-        headers: dict[str, str],
-        json: dict[str, object],
+        url: httpx.URL | str,
+        **kwargs: object,
     ) -> httpx.Response:
-        captured["url"] = url
-        captured["headers"] = headers
-        captured["json"] = json
+        url_str = str(url)
+        if not url_str.startswith("https://integrate.api.nvidia.com"):
+            return await original_post(self, url, **kwargs)  # type: ignore[arg-type]
+        captured["url"] = url_str
+        captured["headers"] = kwargs.get("headers")
+        captured["json"] = kwargs.get("json")
         return httpx.Response(
             200,
-            request=httpx.Request("POST", url),
+            request=httpx.Request("POST", url_str),
             json={
                 "choices": [
                     {
                         "message": {
                             "content": (
                                 "```json\n"
-                                '{"tradeoff_summary": "Balanced itinerary with INR 16,600.00 left.",'
+                                '{"tradeoff_summary": "Balanced draft with INR 16,600.00 left.",'
                                 '"days": [{"day": 1, "plan": ["Fly in on IndiGo 6E-204."],'
                                 '"assumptions": [{"label": "Check-in",'
                                 '"detail": "Assumes afternoon hotel check-in."}]}]}\n'
@@ -237,14 +239,17 @@ async def test_create_itinerary_returns_503_when_nvidia_nim_fails(
     trip_id = uuid.uuid4()
     mocked_session.get.return_value = make_trip(trip_id)
 
+    original_post = httpx.AsyncClient.post
+
     async def failing_post(
         self: httpx.AsyncClient,
-        url: str,
-        *,
-        headers: dict[str, str],
-        json: dict[str, object],
+        url: httpx.URL | str,
+        **kwargs: object,
     ) -> httpx.Response:
-        raise httpx.ConnectError("upstream down", request=httpx.Request("POST", url))
+        url_str = str(url)
+        if not url_str.startswith("https://integrate.api.nvidia.com"):
+            return await original_post(self, url, **kwargs)  # type: ignore[arg-type]
+        raise httpx.ConnectError("upstream down", request=httpx.Request("POST", url_str))
 
     monkeypatch.setattr(httpx.AsyncClient, "post", failing_post)
 
@@ -263,16 +268,19 @@ async def test_create_itinerary_returns_503_when_nvidia_returns_invalid_json(
     trip_id = uuid.uuid4()
     mocked_session.get.return_value = make_trip(trip_id)
 
+    original_post = httpx.AsyncClient.post
+
     async def invalid_post(
         self: httpx.AsyncClient,
-        url: str,
-        *,
-        headers: dict[str, str],
-        json: dict[str, object],
+        url: httpx.URL | str,
+        **kwargs: object,
     ) -> httpx.Response:
+        url_str = str(url)
+        if not url_str.startswith("https://integrate.api.nvidia.com"):
+            return await original_post(self, url, **kwargs)  # type: ignore[arg-type]
         return httpx.Response(
             200,
-            request=httpx.Request("POST", url),
+            request=httpx.Request("POST", url_str),
             json={"choices": [{"message": {"content": "not valid json"}}]},
         )
 

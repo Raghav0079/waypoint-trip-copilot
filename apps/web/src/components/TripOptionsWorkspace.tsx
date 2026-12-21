@@ -82,10 +82,14 @@ export function TripOptionsWorkspace({
   trip,
   initialOptions,
   initialLoadError,
+  initialItineraries,
+  initialItinerariesLoadError,
 }: {
   trip: TripResponse;
   initialOptions: OptionResponse[];
   initialLoadError: boolean;
+  initialItineraries: ItineraryDraftResponse[];
+  initialItinerariesLoadError: boolean;
 }) {
   const [options, setOptions] = useState<OptionResponse[]>(initialOptions);
   const [selectedFlightId, setSelectedFlightId] = useState<string | null>(() =>
@@ -627,6 +631,14 @@ export function TripOptionsWorkspace({
           </button>
         </form>
       </div>
+
+      <TripItinerarySection
+        initialItineraries={initialItineraries}
+        initialLoadError={initialItinerariesLoadError}
+        options={options}
+        selectedOptions={selectedPair}
+        trip={trip}
+      />
     </section>
   );
 }
