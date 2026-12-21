@@ -1,0 +1,74 @@
+import { NextResponse } from "next/server";
+import { TripIdSchema, TripResponseSchema, type TripResponse } from "@waypoint/schemas";
+
+export function getWaypointApiUrl(): string {
+  return process.env.WAYPOINT_API_URL ?? "http://127.0.0.1:8000";
+}
+
+export async function proxyApiJson(
+  path: string,
+  init?: RequestInit
+): Promise<NextResponse> {
+  try {
+    const response = await fetch(`${getWaypointApiUrl()}${path}`, {
+      ...init,
+      cache: "no-store",
+    });
+    const responseBody: unknown = await response.json();
+    return NextResponse.json(responseBody, { status: response.status });
+  } catch (error) {
+    console.error(`Could not reach the Waypoint API for ${path}`, error);
+    return NextResponse.json(
+      { detail: "Trip service is unavailable" },
+      { status: 503 }
+    );
+  }
+}
+
+export type FetchTripResult =
+  | { kind: "ok"; trip: TripResponse }
+  | { kind: "not_found" }
+  | { kind: "unavailable"; message: string };
+
+export async function fetchTripById(tripId: string): Promise<FetchTripResult> {
+  if (!TripIdSchema.safeParse(tripId).success) {
+    return { kind: "not_found" };
+  }
+
+  try {
+    const response = await fetch(`${getWaypointApiUrl()}/trips/${tripId}`, {
+      cache: "no-store",
+    });
+    if (response.status === 404) {
+      return { kind: "not_found" };
+    }
+
+    const responseBody: unknown = await response.json();
+    if (!response.ok) {
+      const detail =
+        typeof responseBody === "object" &&
+        responseBody !== null &&
+        "detail" in responseBody &&
+        typeof responseBody.detail === "string"
+          ? responseBody.detail
+          : "The trip request could not be loaded.";
+      return { kind: "unavailable", message: detail };
+    }
+
+    const parsed = TripResponseSchema.safeParse(responseBody);
+    if (!parsed.success) {
+      return {
+        kind: "unavailable",
+        message: "The API returned an invalid trip response.",
+      };
+    }
+
+    return { kind: "ok", trip: parsed.data };
+  } catch (error) {
+    console.error(`Could not load trip ${tripId}`, error);
+    return {
+      kind: "unavailable",
+      message: "Could not reach the trip service. Check that the API is running.",
+    };
+  }
+}

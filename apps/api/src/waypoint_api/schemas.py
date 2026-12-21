@@ -10,6 +10,7 @@ from pydantic import (
     ConfigDict,
     Field,
     HttpUrl,
+    PlainSerializer,
     StringConstraints,
     model_validator,
 )
@@ -48,6 +49,7 @@ def parse_money(value: object) -> Decimal:
 Money = Annotated[
     Decimal,
     BeforeValidator(parse_money),
+    PlainSerializer(float, return_type=float, when_used="json"),
     Field(ge=0, max_digits=18, decimal_places=4),
 ]
 

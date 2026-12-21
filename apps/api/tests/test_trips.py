@@ -1,7 +1,8 @@
 import uuid
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
-from unittest.mock import AsyncMock
+from datetime import UTC, date, datetime
+from decimal import Decimal
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi import FastAPI
@@ -59,15 +60,33 @@ def mocked_session(application: FastAPI) -> AsyncIterator[AsyncMock]:
         application.dependency_overrides.pop(database_session, None)
 
 
+def make_trip_record(trip_id: uuid.UUID | None = None, destination: str = "Jaipur") -> TripRecord:
+    return TripRecord(
+        id=trip_id or uuid.uuid4(),
+        destination=destination,
+        start=date(2027, 1, 10),
+        end=date(2027, 1, 12),
+        budget_total=Decimal("25000.0000"),
+        currency="INR",
+        pace="balanced",
+        preferences=["local food"],
+        constraints=["avoid overnight travel"],
+        created_at=datetime(2027, 1, 1, tzinfo=UTC),
+    )
+
+
 async def test_create_trip_saves_and_returns_request(
     client: AsyncClient, mocked_session: AsyncMock
 ) -> None:
     response = await client.post("/trips", json=trip_payload())
 
     assert response.status_code == 201
-    assert response.json()["destination"] == "Jaipur"
-    assert response.json()["currency"] == "INR"
-    assert response.json()["created_at"] == "2027-01-01T00:00:00Z"
+    body = response.json()
+    assert body["destination"] == "Jaipur"
+    assert body["currency"] == "INR"
+    assert body["budget_total"] == 25000.0
+    assert isinstance(body["budget_total"], (int, float))
+    assert body["created_at"] == "2027-01-01T00:00:00Z"
     mocked_session.add.assert_called_once()
     mocked_session.commit.assert_awaited_once()
 
@@ -115,3 +134,84 @@ async def test_create_trip_reports_database_write_failure(
 
     assert response.status_code == 503
     assert response.json() == {"detail": "trip request could not be saved"}
+
+
+async def test_list_trips_returns_saved_requests(
+    client: AsyncClient, mocked_session: AsyncMock
+) -> None:
+    first = make_trip_record(destination="Jaipur")
+    second = make_trip_record(destination="Udaipur")
+    scalar_result = MagicMock()
+    scalar_result.all.return_value = [second, first]
+    mocked_session.scalars.return_value = scalar_result
+
+    response = await client.get("/trips")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert [item["destination"] for item in body] == ["Udaipur", "Jaipur"]
+    assert body[0]["budget_total"] == 25000.0
+    mocked_session.scalars.assert_awaited_once()
+
+
+async def test_list_trips_reports_database_read_failure(
+    client: AsyncClient, mocked_session: AsyncMock
+) -> None:
+    mocked_session.scalars.side_effect = OperationalError(
+        "SELECT * FROM trips", {}, RuntimeError("connection refused")
+    )
+
+    response = await client.get("/trips")
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": "trip requests could not be loaded"}
+
+
+async def test_get_trip_returns_saved_request(
+    client: AsyncClient, mocked_session: AsyncMock
+) -> None:
+    trip_id = uuid.uuid4()
+    mocked_session.get.return_value = make_trip_record(trip_id=trip_id, destination="Kochi")
+
+    response = await client.get(f"/trips/{trip_id}")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["id"] == str(trip_id)
+    assert body["destination"] == "Kochi"
+    assert body["budget_total"] == 25000.0
+    mocked_session.get.assert_awaited_once_with(TripRecord, trip_id)
+
+
+async def test_get_trip_returns_404_when_missing(
+    client: AsyncClient, mocked_session: AsyncMock
+) -> None:
+    trip_id = uuid.uuid4()
+    mocked_session.get.return_value = None
+
+    response = await client.get(f"/trips/{trip_id}")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "trip not found"}
+
+
+async def test_get_trip_rejects_invalid_uuid(
+    client: AsyncClient, mocked_session: AsyncMock
+) -> None:
+    response = await client.get("/trips/not-a-uuid")
+
+    assert response.status_code == 422
+
+
+async def test_get_trip_reports_database_read_failure(
+    client: AsyncClient, mocked_session: AsyncMock
+) -> None:
+    trip_id = uuid.uuid4()
+    mocked_session.get.side_effect = OperationalError(
+        "SELECT * FROM trips", {}, RuntimeError("connection refused")
+    )
+
+    response = await client.get(f"/trips/{trip_id}")
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": "trip request could not be loaded"}

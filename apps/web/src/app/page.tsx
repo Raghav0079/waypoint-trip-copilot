@@ -1,7 +1,10 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { FormEvent, useEffect, useState } from "react";
 import {
+  TripListSchema,
   TripRequestSchema,
   TripResponseSchema,
   type TripResponse,
@@ -40,6 +43,7 @@ function errorDetail(value: unknown): string | undefined {
 }
 
 export default function Home() {
+  const router = useRouter();
   const [destination, setDestination] = useState("");
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
@@ -51,6 +55,39 @@ export default function Home() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedTrip, setSavedTrip] = useState<TripResponse | null>(null);
+  const [recentTrips, setRecentTrips] = useState<TripResponse[]>([]);
+  const [tripsStatus, setTripsStatus] = useState<"loading" | "ready" | "unavailable">("loading");
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadTrips() {
+      try {
+        const response = await fetch("/api/trips", { cache: "no-store" });
+        if (!response.ok) {
+          if (active) setTripsStatus("unavailable");
+          return;
+        }
+        const body: unknown = await response.json();
+        const parsed = TripListSchema.safeParse(body);
+        if (!parsed.success) {
+          if (active) setTripsStatus("unavailable");
+          return;
+        }
+        if (active) {
+          setRecentTrips(parsed.data);
+          setTripsStatus("ready");
+        }
+      } catch {
+        if (active) setTripsStatus("unavailable");
+      }
+    }
+
+    void loadTrips();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   async function submitTrip(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -94,6 +131,8 @@ export default function Home() {
       }
 
       setSavedTrip(result.data);
+      setRecentTrips((current) => [result.data, ...current]);
+      router.push(`/trips/${result.data.id}`);
     } catch (submissionError) {
       console.error("Trip request submission failed", submissionError);
       setError("Could not reach the trip service. Check that the API is running.");
@@ -279,6 +318,46 @@ export default function Home() {
             {isSubmitting ? "Saving trip..." : "Save trip request"}
           </button>
         </form>
+      </section>
+
+      <section className="mt-10 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+        <h2 className="text-xl font-semibold">Saved trips</h2>
+        {tripsStatus === "loading" && (
+          <p className="mt-3 text-sm text-slate-500">Loading saved trips...</p>
+        )}
+        {tripsStatus === "unavailable" && (
+          <p className="mt-3 text-sm text-slate-500">
+            Saved trips are unavailable while the API or database is offline.
+          </p>
+        )}
+        {tripsStatus === "ready" && recentTrips.length === 0 && (
+          <p className="mt-3 text-sm text-slate-500">
+            No trip requests saved yet. Create one above to open its workspace.
+          </p>
+        )}
+        {recentTrips.length > 0 && (
+          <ul className="mt-4 divide-y divide-slate-100">
+            {recentTrips.map((trip) => (
+              <li key={trip.id} className="py-3 first:pt-0 last:pb-0">
+                <Link
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg p-2 transition hover:bg-slate-50"
+                  href={`/trips/${trip.id}`}
+                >
+                  <div>
+                    <p className="font-medium text-slate-900">{trip.destination}</p>
+                    <p className="text-sm text-slate-500">
+                      {trip.start} to {trip.end} &middot;{" "}
+                      <span className="capitalize">{trip.pace}</span>
+                    </p>
+                  </div>
+                  <span className="text-sm font-medium text-blue-700">
+                    {trip.currency} {trip.budget_total.toLocaleString()} &rarr;
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
     </main>
   );

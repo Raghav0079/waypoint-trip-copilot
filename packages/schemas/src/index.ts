@@ -21,10 +21,14 @@ export const TripRequestSchema = z
     path: ["end"],
   });
 
+export const TripIdSchema = z.uuid();
+
 export const TripResponseSchema = TripRequestSchema.safeExtend({
-  id: z.uuid(),
+  id: TripIdSchema,
   created_at: z.iso.datetime({ offset: true }),
 });
+
+export const TripListSchema = z.array(TripResponseSchema);
 
 export const OptionSchema = z
   .object({

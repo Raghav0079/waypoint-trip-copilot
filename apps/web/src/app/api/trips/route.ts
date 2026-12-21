@@ -1,5 +1,10 @@
 import { NextResponse } from "next/server";
 import { TripRequestSchema } from "@waypoint/schemas";
+import { proxyApiJson } from "@/lib/api";
+
+export async function GET() {
+  return proxyApiJson("/trips");
+}
 
 export async function POST(request: Request) {
   let body: unknown;
@@ -20,18 +25,9 @@ export async function POST(request: Request) {
     );
   }
 
-  const apiUrl = process.env.WAYPOINT_API_URL ?? "http://127.0.0.1:8000";
-  try {
-    const response = await fetch(`${apiUrl}/trips`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(parsed.data),
-      cache: "no-store",
-    });
-    const responseBody: unknown = await response.json();
-    return NextResponse.json(responseBody, { status: response.status });
-  } catch (error) {
-    console.error("Could not reach the Waypoint API", error);
-    return NextResponse.json({ detail: "Trip service is unavailable" }, { status: 503 });
-  }
+  return proxyApiJson("/trips", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(parsed.data),
+  });
 }

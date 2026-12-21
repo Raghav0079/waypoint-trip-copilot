@@ -2,8 +2,10 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated
+from uuid import UUID
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Query
+from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -66,5 +68,38 @@ async def create_trip(
         await session.rollback()
         logger.exception("Failed to persist trip request")
         raise HTTPException(status_code=503, detail="trip request could not be saved") from exc
+
+    return TripResponse.model_validate(record)
+
+
+@app.get("/trips", response_model=list[TripResponse])
+async def list_trips(
+    session: Annotated[AsyncSession, Depends(database_session)],
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> list[TripResponse]:
+    statement = select(TripRecord).order_by(TripRecord.created_at.desc()).limit(limit)
+    try:
+        result = await session.scalars(statement)
+        records = result.all()
+    except SQLAlchemyError as exc:
+        logger.exception("Failed to list trip requests")
+        raise HTTPException(status_code=503, detail="trip requests could not be loaded") from exc
+
+    return [TripResponse.model_validate(record) for record in records]
+
+
+@app.get("/trips/{trip_id}", response_model=TripResponse)
+async def get_trip(
+    trip_id: UUID,
+    session: Annotated[AsyncSession, Depends(database_session)],
+) -> TripResponse:
+    try:
+        record = await session.get(TripRecord, trip_id)
+    except SQLAlchemyError as exc:
+        logger.exception("Failed to load trip request %s", trip_id)
+        raise HTTPException(status_code=503, detail="trip request could not be loaded") from exc
+
+    if record is None:
+        raise HTTPException(status_code=404, detail="trip not found")
 
     return TripResponse.model_validate(record)
