@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 import pytest
 from pydantic import ValidationError
 
-from waypoint_api.schemas import Option, TripRequest
+from waypoint_api.schemas import ItineraryDraftRequest, Option, TripRequest
 
 
 def test_trip_request_defaults_currency_to_inr() -> None:
@@ -103,3 +103,8 @@ def test_option_accepts_source_url_and_aware_checked_at() -> None:
     )
 
     assert option.currency == "INR"
+
+
+def test_itinerary_draft_request_rejects_empty_notes() -> None:
+    with pytest.raises(ValidationError):
+        ItineraryDraftRequest.model_validate({"notes": "   "})

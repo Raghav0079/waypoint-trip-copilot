@@ -15,8 +15,16 @@ from waypoint_api.database import (
     close_database,
     get_database_session,
 )
-from waypoint_api.models import TripOptionRecord, TripRecord
-from waypoint_api.schemas import Option, OptionResponse, TripRequest, TripResponse
+from waypoint_api.drafter import ItineraryDraftingError, draft_itinerary
+from waypoint_api.models import ItineraryDraftRecord, TripOptionRecord, TripRecord
+from waypoint_api.schemas import (
+    ItineraryDraftRequest,
+    ItineraryDraftResponse,
+    Option,
+    OptionResponse,
+    TripRequest,
+    TripResponse,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -188,3 +196,101 @@ async def delete_trip_option(
         raise HTTPException(status_code=503, detail="trip option could not be deleted") from exc
 
     return Response(status_code=204)
+
+
+@app.post(
+    "/trips/{trip_id}/itineraries",
+    response_model=ItineraryDraftResponse,
+    response_model_exclude_none=True,
+    status_code=201,
+)
+async def create_trip_itinerary(
+    trip_id: UUID,
+    draft_request: ItineraryDraftRequest,
+    session: Annotated[AsyncSession, Depends(database_session)],
+) -> ItineraryDraftResponse:
+    trip = await _load_trip(trip_id, session)
+
+    deduped_ids = list(dict.fromkeys(draft_request.selected_option_ids))
+    selected_options: list[TripOptionRecord] = []
+    if deduped_ids:
+        statement = select(TripOptionRecord).where(
+            TripOptionRecord.trip_id == trip_id,
+            TripOptionRecord.id.in_(deduped_ids),
+        )
+        try:
+            result = await session.scalars(statement)
+            loaded = list(result.all())
+        except SQLAlchemyError as exc:
+            logger.exception("Failed to load selected options for trip %s", trip_id)
+            raise HTTPException(
+                status_code=503,
+                detail="trip options could not be loaded",
+            ) from exc
+
+        by_id = {opt.id: opt for opt in loaded}
+        if len(by_id) != len(deduped_ids):
+            raise HTTPException(
+                status_code=422,
+                detail="selected_option_ids must belong to this trip",
+            )
+        selected_options = [by_id[option_id] for option_id in deduped_ids]
+
+    try:
+        draft = await draft_itinerary(trip, selected_options, draft_request.notes)
+    except ItineraryDraftingError as exc:
+        logger.exception("Failed to draft itinerary for trip %s", trip_id)
+        raise HTTPException(
+            status_code=503,
+            detail="itinerary could not be drafted",
+        ) from exc
+
+    record = ItineraryDraftRecord(
+        trip_id=trip_id,
+        selected_option_ids=[str(option_id) for option_id in deduped_ids],
+        days=[day.model_dump() for day in draft.days],
+        tradeoff_summary=draft.tradeoff_summary,
+        generator=draft.generator,
+        model=draft.model,
+    )
+    try:
+        session.add(record)
+        await session.commit()
+        await session.refresh(record)
+    except SQLAlchemyError as exc:
+        await session.rollback()
+        logger.exception("Failed to persist itinerary draft for trip %s", trip_id)
+        raise HTTPException(
+            status_code=503,
+            detail="itinerary draft could not be saved",
+        ) from exc
+
+    return ItineraryDraftResponse.model_validate(record)
+
+
+@app.get(
+    "/trips/{trip_id}/itineraries",
+    response_model=list[ItineraryDraftResponse],
+    response_model_exclude_none=True,
+)
+async def list_trip_itineraries(
+    trip_id: UUID,
+    session: Annotated[AsyncSession, Depends(database_session)],
+) -> list[ItineraryDraftResponse]:
+    await _load_trip(trip_id, session)
+    statement = (
+        select(ItineraryDraftRecord)
+        .where(ItineraryDraftRecord.trip_id == trip_id)
+        .order_by(ItineraryDraftRecord.created_at.desc())
+    )
+    try:
+        result = await session.scalars(statement)
+        records = result.all()
+    except SQLAlchemyError as exc:
+        logger.exception("Failed to list itinerary drafts for trip %s", trip_id)
+        raise HTTPException(
+            status_code=503,
+            detail="itinerary drafts could not be loaded",
+        ) from exc
+
+    return [ItineraryDraftResponse.model_validate(record) for record in records]

@@ -4,10 +4,12 @@ import { FormEvent, useState } from "react";
 import {
   OptionResponseSchema,
   OptionSchema,
+  type ItineraryDraftResponse,
   type Option,
   type OptionResponse,
   type TripResponse,
 } from "@waypoint/schemas";
+import { TripItinerarySection } from "@/components/TripItinerarySection";
 
 const kinds: ReadonlyArray<{ value: Option["kind"]; label: string }> = [
   { value: "flight", label: "Flight" },

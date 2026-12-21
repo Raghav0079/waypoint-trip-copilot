@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import {
+  ItineraryDraftListSchema,
   OptionListSchema,
   TripIdSchema,
   TripResponseSchema,
+  type ItineraryDraftResponse,
   type OptionResponse,
   type TripResponse,
 } from "@waypoint/schemas";
@@ -101,6 +103,30 @@ export async function fetchTripOptions(
     return parsed.success ? parsed.data : null;
   } catch (error) {
     console.error(`Could not load options for trip ${tripId}`, error);
+    return null;
+  }
+}
+
+export async function fetchTripItineraries(
+  tripId: string
+): Promise<ItineraryDraftResponse[] | null> {
+  if (!TripIdSchema.safeParse(tripId).success) {
+    return null;
+  }
+
+  try {
+    const response = await fetch(
+      `${getWaypointApiUrl()}/trips/${tripId}/itineraries`,
+      { cache: "no-store" }
+    );
+    if (!response.ok) {
+      return null;
+    }
+    const responseBody: unknown = await response.json();
+    const parsed = ItineraryDraftListSchema.safeParse(responseBody);
+    return parsed.success ? parsed.data : null;
+  } catch (error) {
+    console.error(`Could not load itineraries for trip ${tripId}`, error);
     return null;
   }
 }

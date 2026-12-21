@@ -53,23 +53,48 @@ export const OptionResponseSchema = OptionSchema.safeExtend({
 
 export const OptionListSchema = z.array(OptionResponseSchema);
 
+export const ItineraryAssumptionSchema = z
+  .object({
+    label: nonEmptyStringSchema,
+    detail: nonEmptyStringSchema,
+  })
+  .strict();
+
 export const ItineraryDaySchema = z
   .object({
     day: z.number().int().positive(),
-    plan: z.array(z.string()),
-    assumptions: z.array(
-      z
-        .object({
-          label: z.string().trim().min(1),
-          detail: z.string().trim().min(1),
-        })
-        .strict()
-    ),
+    plan: z.array(nonEmptyStringSchema).min(1),
+    assumptions: z.array(ItineraryAssumptionSchema),
   })
   .strict();
+
+export const ItineraryDraftRequestSchema = z
+  .object({
+    selected_option_ids: z.array(TripIdSchema).max(10).default([]),
+    notes: z.string().trim().min(1).max(500).optional(),
+  })
+  .strict();
+
+export const ItineraryDraftResponseSchema = z
+  .object({
+    id: TripIdSchema,
+    trip_id: TripIdSchema,
+    selected_option_ids: z.array(TripIdSchema),
+    days: z.array(ItineraryDaySchema).min(1),
+    tradeoff_summary: nonEmptyStringSchema,
+    generator: z.enum(["nvidia_nim", "fallback"]),
+    model: nonEmptyStringSchema.optional(),
+    created_at: z.iso.datetime({ offset: true }),
+  })
+  .strict();
+
+export const ItineraryDraftListSchema = z.array(ItineraryDraftResponseSchema);
 
 export type TripRequest = z.infer<typeof TripRequestSchema>;
 export type TripResponse = z.infer<typeof TripResponseSchema>;
 export type Option = z.infer<typeof OptionSchema>;
 export type OptionResponse = z.infer<typeof OptionResponseSchema>;
+export type ItineraryAssumption = z.infer<typeof ItineraryAssumptionSchema>;
 export type ItineraryDay = z.infer<typeof ItineraryDaySchema>;
+export type ItineraryDraftRequest = z.infer<typeof ItineraryDraftRequestSchema>;
+export type ItineraryDraftResponse = z.infer<typeof ItineraryDraftResponseSchema>;

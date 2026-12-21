@@ -56,6 +56,20 @@ def parse_aware_datetime(value: object) -> datetime:
 ISOAwareDatetime = Annotated[AwareDatetime, BeforeValidator(parse_aware_datetime)]
 
 
+def parse_uuid(value: object) -> UUID:
+    if isinstance(value, UUID):
+        return value
+    if isinstance(value, str):
+        try:
+            return UUID(value)
+        except ValueError as exc:
+            raise ValueError("must be a valid UUID") from exc
+    raise ValueError("must be a valid UUID")
+
+
+CoercedUUID = Annotated[UUID, BeforeValidator(parse_uuid)]
+
+
 def parse_money(value: object) -> Decimal:
     if isinstance(value, bool) or not isinstance(value, (Decimal, int, float)):
         raise ValueError("must be a JSON number")
@@ -132,5 +146,29 @@ class ItineraryAssumption(StrictModel):
 
 class ItineraryDay(StrictModel):
     day: int = Field(ge=1)
-    plan: list[str]
+    plan: list[NonEmptyString] = Field(min_length=1)
     assumptions: list[ItineraryAssumption]
+
+
+DraftNotes = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=500),
+]
+
+
+class ItineraryDraftRequest(StrictModel):
+    selected_option_ids: list[CoercedUUID] = Field(default_factory=list, max_length=10)
+    notes: DraftNotes | None = None
+
+
+class ItineraryDraftResponse(StrictModel):
+    model_config = ConfigDict(extra="forbid", strict=True, from_attributes=True)
+
+    id: UUID
+    trip_id: UUID
+    selected_option_ids: list[CoercedUUID]
+    days: list[ItineraryDay] = Field(min_length=1)
+    tradeoff_summary: NonEmptyString
+    generator: Literal["nvidia_nim", "fallback"]
+    model: NonEmptyString | None = None
+    created_at: ISOAwareDatetime
