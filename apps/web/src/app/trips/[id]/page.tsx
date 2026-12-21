@@ -46,6 +46,7 @@ export default async function TripWorkspacePage({
   }
 
   const { trip } = result;
+  const renderedAtIso = new Date().toISOString();
 
   return (
     <main className="mx-auto min-h-screen max-w-4xl px-6 py-12 sm:py-16">
@@ -118,6 +119,7 @@ export default async function TripWorkspacePage({
         initialItinerariesLoadError={initialItineraries === null}
         initialLoadError={initialOptions === null}
         initialOptions={initialOptions ?? []}
+        renderedAtIso={renderedAtIso}
         trip={trip}
       />
     </main>

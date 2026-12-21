@@ -24,6 +24,59 @@ function errorDetail(value: unknown): string | undefined {
   return undefined;
 }
 
+function buildDecisionBriefMarkdown(
+  trip: TripResponse,
+  draft: ItineraryDraftResponse,
+  optionById: Map<string, OptionResponse>
+): string {
+  const lines: string[] = [
+    `# Waypoint Decision Brief: ${trip.destination}`,
+    "",
+    `- **Dates:** ${trip.start} to ${trip.end}`,
+    `- **Budget:** ${trip.currency} ${trip.budget_total.toLocaleString()}`,
+    `- **Pace:** ${trip.pace}`,
+    `- **Preferences:** ${trip.preferences.length > 0 ? trip.preferences.join(", ") : "None"}`,
+    `- **Constraints:** ${trip.constraints.length > 0 ? trip.constraints.join(", ") : "None"}`,
+    `- **Draft generator:** ${draft.generator}${draft.model ? ` (${draft.model})` : ""}`,
+    "",
+    "## Trade-off Summary",
+    draft.tradeoff_summary,
+    "",
+    "## Grounded Options Used",
+  ];
+
+  if (draft.selected_option_ids.length === 0) {
+    lines.push("- None selected");
+  } else {
+    for (const optionId of draft.selected_option_ids) {
+      const opt = optionById.get(optionId);
+      if (opt) {
+        lines.push(
+          `- **${opt.kind}**: ${opt.label} — ${opt.currency} ${opt.total_price.toLocaleString()} (${opt.cancellation}, ${opt.origin}, checked ${opt.checked_at}) [Source](${opt.source_url})`
+        );
+      } else {
+        lines.push(`- Option ${optionId} (removed)`);
+      }
+    }
+  }
+
+  lines.push("", "## Day-by-Day Itinerary");
+  for (const day of draft.days) {
+    lines.push("", `### Day ${day.day}`);
+    for (const item of day.plan) {
+      lines.push(`- ${item}`);
+    }
+    if (day.assumptions.length > 0) {
+      lines.push("", "**Assumptions:**");
+      for (const assumption of day.assumptions) {
+        lines.push(`- **${assumption.label}:** ${assumption.detail}`);
+      }
+    }
+  }
+
+  return lines.join("\n") + "\n";
+}
+
 export function TripItinerarySection({
   trip,
   options,
@@ -44,6 +97,8 @@ export function TripItinerarySection({
   );
   const [notes, setNotes] = useState("");
   const [isDrafting, setIsDrafting] = useState(false);
+  const [deletingDraftId, setDeletingDraftId] = useState<string | null>(null);
+  const [copiedBrief, setCopiedBrief] = useState(false);
   const [error, setError] = useState<string | null>(
     initialLoadError
       ? "Could not load saved itinerary drafts from the API."
@@ -105,6 +160,58 @@ export function TripItinerarySection({
       setError("Could not reach the trip service to draft an itinerary.");
     } finally {
       setIsDrafting(false);
+    }
+  }
+
+  async function removeDraft(draftId: string) {
+    setError(null);
+    setDeletingDraftId(draftId);
+    try {
+      const response = await fetch(
+        `/api/trips/${trip.id}/itineraries/${draftId}`,
+        { method: "DELETE" }
+      );
+      if (!response.ok) {
+        const body: unknown = await response.json();
+        setError(errorDetail(body) ?? "Could not remove the itinerary draft.");
+        return;
+      }
+      const next = itineraries.filter((item) => item.id !== draftId);
+      setItineraries(next);
+      if (activeDraftId === draftId) {
+        setActiveDraftId(next[0]?.id ?? null);
+      }
+    } catch (deleteError) {
+      console.error("Itinerary draft deletion failed", deleteError);
+      setError("Could not reach the trip service to delete the draft.");
+    } finally {
+      setDeletingDraftId(null);
+    }
+  }
+
+  function downloadMarkdown(draft: ItineraryDraftResponse) {
+    const markdown = buildDecisionBriefMarkdown(trip, draft, optionById);
+    const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const slug = trip.destination
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "");
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `waypoint-${slug || "trip"}-brief.md`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function copyMarkdown(draft: ItineraryDraftResponse) {
+    const markdown = buildDecisionBriefMarkdown(trip, draft, optionById);
+    try {
+      await navigator.clipboard.writeText(markdown);
+      setCopiedBrief(true);
+      setTimeout(() => setCopiedBrief(false), 2000);
+    } catch {
+      downloadMarkdown(draft);
     }
   }
 
@@ -229,9 +336,33 @@ export function TripItinerarySection({
                   ? `NVIDIA NIM${activeDraft.model ? ` · ${activeDraft.model}` : ""}`
                   : "Fallback baseline"}
               </span>
-              <span className="text-xs text-slate-500">
-                Drafted {new Date(activeDraft.created_at).toLocaleString()}
-              </span>
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="text-xs text-slate-500">
+                  Drafted {new Date(activeDraft.created_at).toLocaleString()}
+                </span>
+                <button
+                  className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  onClick={() => void copyMarkdown(activeDraft)}
+                  type="button"
+                >
+                  {copiedBrief ? "Copied!" : "Copy brief"}
+                </button>
+                <button
+                  className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  onClick={() => downloadMarkdown(activeDraft)}
+                  type="button"
+                >
+                  Export .md
+                </button>
+                <button
+                  className="text-xs font-medium text-red-700 hover:text-red-800 disabled:opacity-50"
+                  disabled={deletingDraftId === activeDraft.id}
+                  onClick={() => void removeDraft(activeDraft.id)}
+                  type="button"
+                >
+                  {deletingDraftId === activeDraft.id ? "Deleting..." : "Delete draft"}
+                </button>
+              </div>
             </div>
 
             <p className="mt-3 text-sm leading-6 text-slate-800">

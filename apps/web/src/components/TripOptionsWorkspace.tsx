@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useState } from "react";
 import {
   OptionResponseSchema,
   OptionSchema,
@@ -89,12 +89,14 @@ export function TripOptionsWorkspace({
   initialLoadError,
   initialItineraries,
   initialItinerariesLoadError,
+  renderedAtIso,
 }: {
   trip: TripResponse;
   initialOptions: OptionResponse[];
   initialLoadError: boolean;
   initialItineraries: ItineraryDraftResponse[];
   initialItinerariesLoadError: boolean;
+  renderedAtIso: string;
 }) {
   const [options, setOptions] = useState<OptionResponse[]>(initialOptions);
   const [selectedFlightId, setSelectedFlightId] = useState<string | null>(() =>
@@ -116,6 +118,21 @@ export function TripOptionsWorkspace({
   const [checkedAt, setCheckedAt] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const renderedAtMs = Date.parse(renderedAtIso);
+
+  const [searchKind, setSearchKind] = useState<Option["kind"]>("flight");
+  const [searchOriginCode, setSearchOriginCode] = useState("");
+  const [searchDestCode, setSearchDestCode] = useState("");
+  const [searchAdults, setSearchAdults] = useState("1");
+  const [isSearching, setIsSearching] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [searchResult, setSearchResult] = useState<OptionSearchResponse | null>(
+    null
+  );
+  const [savingCandidateIndex, setSavingCandidateIndex] = useState<
+    number | null
+  >(null);
+
   const [error, setError] = useState<string | null>(
     initialLoadError
       ? "Could not load existing options from the API."
@@ -143,6 +160,103 @@ export function TripOptionsWorkspace({
   const hasTravelMinutes = selectedPair.some(
     (item) => item.travel_minutes !== undefined
   );
+
+  async function persistOption(
+    candidate: Option,
+    onError: (message: string) => void
+  ): Promise<OptionResponse | null> {
+    const response = await fetch(`/api/trips/${trip.id}/options`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(candidate),
+    });
+    const responseBody: unknown = await response.json();
+
+    if (!response.ok) {
+      onError(errorDetail(responseBody) ?? "Could not save the option.");
+      return null;
+    }
+
+    const result = OptionResponseSchema.safeParse(responseBody);
+    if (!result.success) {
+      onError("The API returned an invalid option response.");
+      return null;
+    }
+
+    const saved = result.data;
+    setOptions((current) => [saved, ...current]);
+    if (saved.kind === "flight" && !selectedFlightId) {
+      setSelectedFlightId(saved.id);
+    }
+    if (saved.kind === "lodging" && !selectedLodgingId) {
+      setSelectedLodgingId(saved.id);
+    }
+    return saved;
+  }
+
+  async function searchProviderQuotes(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSearchError(null);
+
+    const candidate = {
+      kind: searchKind,
+      ...(searchOriginCode.trim() !== ""
+        ? { origin_code: searchOriginCode.trim().toUpperCase() }
+        : {}),
+      ...(searchDestCode.trim() !== ""
+        ? { destination_code: searchDestCode.trim().toUpperCase() }
+        : {}),
+      adults: Number(searchAdults) || 1,
+      max_results: 5,
+    };
+
+    const parsed = OptionSearchRequestSchema.safeParse(candidate);
+    if (!parsed.success) {
+      setSearchError(
+        parsed.error.issues[0]?.message ??
+          "Check your IATA airport/city codes and passenger count."
+      );
+      return;
+    }
+
+    setIsSearching(true);
+    try {
+      const response = await fetch(`/api/trips/${trip.id}/options/search`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(parsed.data),
+      });
+      const body: unknown = await response.json();
+      if (!response.ok) {
+        setSearchError(errorDetail(body) ?? "Provider search failed.");
+        return;
+      }
+      const parsedResponse = OptionSearchResponseSchema.safeParse(body);
+      if (!parsedResponse.success) {
+        setSearchError("The API returned an invalid provider search response.");
+        return;
+      }
+      setSearchResult(parsedResponse.data);
+    } catch (err) {
+      console.error("Provider search failed", err);
+      setSearchError("Could not reach the trip service for provider quotes.");
+    } finally {
+      setIsSearching(false);
+    }
+  }
+
+  async function saveSearchedOption(option: Option, index: number) {
+    setSearchError(null);
+    setSavingCandidateIndex(index);
+    try {
+      await persistOption(option, setSearchError);
+    } catch (err) {
+      console.error("Saving searched option failed", err);
+      setSearchError("Could not reach the trip service to save the quote.");
+    } finally {
+      setSavingCandidateIndex(null);
+    }
+  }
 
   async function submitOption(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -185,31 +299,9 @@ export function TripOptionsWorkspace({
 
     setIsSubmitting(true);
     try {
-      const response = await fetch(`/api/trips/${trip.id}/options`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(parsed.data),
-      });
-      const responseBody: unknown = await response.json();
-
-      if (!response.ok) {
-        setError(errorDetail(responseBody) ?? "Could not save the option.");
+      const saved = await persistOption(parsed.data, setError);
+      if (!saved) {
         return;
-      }
-
-      const result = OptionResponseSchema.safeParse(responseBody);
-      if (!result.success) {
-        setError("The API returned an invalid option response.");
-        return;
-      }
-
-      const saved = result.data;
-      setOptions((current) => [saved, ...current]);
-      if (saved.kind === "flight" && !selectedFlightId) {
-        setSelectedFlightId(saved.id);
-      }
-      if (saved.kind === "lodging" && !selectedLodgingId) {
-        setSelectedLodgingId(saved.id);
       }
 
       setLabel("");
@@ -417,6 +509,12 @@ export function TripOptionsWorkspace({
                         <p className="mt-0.5 text-slate-500">
                           Checked {new Date(option.checked_at).toLocaleString()}
                         </p>
+                        {renderedAtMs - Date.parse(option.checked_at) >
+                          STALE_THRESHOLD_MS && (
+                          <span className="mt-1 inline-block rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium text-amber-800">
+                            Stale (&gt;24h) — re-verify quote
+                          </span>
+                        )}
                       </td>
                       <td className="py-3 text-right align-top">
                         <button
@@ -433,6 +531,166 @@ export function TripOptionsWorkspace({
                 })}
               </tbody>
             </table>
+          </div>
+        )}
+      </div>
+
+      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <div>
+            <h3 className="text-lg font-semibold text-slate-900">
+              Search provider quotes
+            </h3>
+            <p className="mt-1 text-sm text-slate-600">
+              Fetch flight or lodging quotes via the configured provider (Amadeus
+              when credentials are set, or sandbox reference quotes locally).
+            </p>
+          </div>
+          {searchResult && (
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                searchResult.is_live
+                  ? "bg-emerald-50 text-emerald-800"
+                  : "bg-amber-50 text-amber-800"
+              }`}
+            >
+              {searchResult.is_live ? "Live Amadeus" : "Sandbox reference"}
+            </span>
+          )}
+        </div>
+
+        <form className="mt-5 space-y-4" onSubmit={searchProviderQuotes}>
+          <div className="grid gap-4 sm:grid-cols-4">
+            <div>
+              <label className="text-sm font-medium" htmlFor="search-kind">
+                Kind
+              </label>
+              <select
+                className={fieldClassName}
+                id="search-kind"
+                onChange={(event) => {
+                  const next = kinds.find(
+                    (item) => item.value === event.target.value
+                  );
+                  if (next) setSearchKind(next.value);
+                }}
+                value={searchKind}
+              >
+                {kinds.map((item) => (
+                  <option key={item.value} value={item.value}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {searchKind === "flight" && (
+              <div>
+                <label className="text-sm font-medium" htmlFor="search-origin">
+                  Origin IATA
+                </label>
+                <input
+                  autoCapitalize="characters"
+                  className={fieldClassName}
+                  id="search-origin"
+                  maxLength={3}
+                  onChange={(event) => setSearchOriginCode(event.target.value)}
+                  placeholder="e.g. DEL"
+                  value={searchOriginCode}
+                />
+              </div>
+            )}
+
+            <div>
+              <label className="text-sm font-medium" htmlFor="search-dest">
+                Destination IATA
+              </label>
+              <input
+                autoCapitalize="characters"
+                className={fieldClassName}
+                id="search-dest"
+                maxLength={3}
+                onChange={(event) => setSearchDestCode(event.target.value)}
+                placeholder="e.g. JAI"
+                value={searchDestCode}
+              />
+            </div>
+
+            <div>
+              <label className="text-sm font-medium" htmlFor="search-adults">
+                Travelers
+              </label>
+              <input
+                className={fieldClassName}
+                id="search-adults"
+                max={9}
+                min={1}
+                onChange={(event) => setSearchAdults(event.target.value)}
+                type="number"
+                value={searchAdults}
+              />
+            </div>
+          </div>
+
+          {searchError && (
+            <p
+              className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-800"
+              role="alert"
+            >
+              {searchError}
+            </p>
+          )}
+
+          <button
+            className="rounded-lg border border-blue-700 bg-white px-5 py-2.5 text-sm font-semibold text-blue-700 transition hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-60"
+            disabled={isSearching}
+            type="submit"
+          >
+            {isSearching ? "Searching quotes..." : "Find provider quotes"}
+          </button>
+        </form>
+
+        {searchResult && (
+          <div className="mt-5 space-y-3 border-t border-slate-100 pt-5">
+            {searchResult.options.length === 0 ? (
+              <p className="text-sm text-slate-500">
+                No matching quotes returned for those parameters.
+              </p>
+            ) : (
+              searchResult.options.map((candidate, index) => (
+                <div
+                  key={`${candidate.label}-${index}`}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-4 text-sm"
+                >
+                  <div>
+                    <p className="font-medium text-slate-900">
+                      {candidate.label}
+                    </p>
+                    <p className="mt-0.5 text-xs text-slate-600">
+                      {candidate.currency}{" "}
+                      {candidate.total_price.toLocaleString()} &middot;{" "}
+                      {cancellationLabels[candidate.cancellation]}
+                      {candidate.travel_minutes !== undefined
+                        ? ` · ${candidate.travel_minutes} min`
+                        : ""}
+                      {candidate.location_note
+                        ? ` · ${candidate.location_note}`
+                        : ""}
+                    </p>
+                  </div>
+                  <button
+                    className="rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-slate-800 disabled:opacity-50"
+                    disabled={savingCandidateIndex === index}
+                    onClick={() => void saveSearchedOption(candidate, index)}
+                    type="button"
+                  >
+                    {savingCandidateIndex === index
+                      ? "Saving..."
+                      : "Save to comparison"}
+                  </button>
+                </div>
+              ))
+            )}
           </div>
         )}
       </div>

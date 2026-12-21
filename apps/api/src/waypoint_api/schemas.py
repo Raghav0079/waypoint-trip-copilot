@@ -139,9 +139,16 @@ class OptionResponse(Option):
     created_at: ISOAwareDatetime
 
 
+def parse_iata_code(value: object) -> object:
+    if isinstance(value, str):
+        return value.strip().upper()
+    return value
+
+
 IATACode = Annotated[
     str,
-    StringConstraints(strip_whitespace=True, to_upper=True, pattern=r"^[A-Z]{3}$"),
+    BeforeValidator(parse_iata_code),
+    StringConstraints(pattern=r"^[A-Z]{3}$"),
 ]
 
 

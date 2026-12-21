@@ -23,6 +23,9 @@ services:
       DATABASE_URL: postgresql+asyncpg://waypoint:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/waypoint
       NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}
       NVIDIA_NIM_MODEL: ${NVIDIA_NIM_MODEL:-nvidia/nemotron-3.5-lightning-30b-a3b}
+      AMADEUS_CLIENT_ID: ${AMADEUS_CLIENT_ID:-}
+      AMADEUS_CLIENT_SECRET: ${AMADEUS_CLIENT_SECRET:-}
+      AMADEUS_BASE_URL: ${AMADEUS_BASE_URL:-https://test.api.amadeus.com}
     command:
       - sh
       - -c

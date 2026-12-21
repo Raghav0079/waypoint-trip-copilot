@@ -31,3 +31,7 @@ The initial trip flow stores the validated request in PostgreSQL and returns its
 ## 2026-12-21: Draft itineraries via NVIDIA NIM with persisted history and grounded options
 
 Phase 3 drafts day-by-day itineraries via NVIDIA NIM's OpenAI-compatible Chat Completions endpoint (`NVIDIA_API_KEY`, `NVIDIA_NIM_MODEL`), falling back to a deterministic local baseline when `NVIDIA_API_KEY` is unset. Drafts are persisted as history rows in `itinerary_drafts` linked to the selected `trip_options` IDs, and all prices, terms, and source URLs remain anchored to persisted options rather than LLM prose.
+
+## 2026-12-21: Pluggable provider search with explicit live vs. sandbox labeling
+
+Phase 4 adds `POST /trips/{trip_id}/options/search` via a pluggable `OptionProvider` protocol (`AmadeusOptionProvider` when `AMADEUS_CLIENT_ID` and `AMADEUS_CLIENT_SECRET` are set, or `SandboxOptionProvider` locally). Search responses declare `provider` and `is_live` explicitly so sandbox reference quotes are never presented as live market pricing, and users review candidates before saving them to `trip_options`.

@@ -142,27 +142,6 @@ async def delete_trip(
 
 
 @app.post(
-    "/trips/{trip_id}/options/search",
-    response_model=OptionSearchResponse,
-    response_model_exclude_none=True,
-)
-async def search_trip_options(
-    trip_id: UUID,
-    search_request: OptionSearchRequest,
-    session: Annotated[AsyncSession, Depends(database_session)],
-) -> OptionSearchResponse:
-    trip = await _load_trip(trip_id, session)
-    provider = get_option_provider()
-    try:
-        return await provider.search(trip, search_request)
-    except ProviderValidationError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except ProviderSearchError as exc:
-        logger.exception("Option provider search failed for trip %s", trip_id)
-        raise HTTPException(status_code=503, detail="option search failed") from exc
-
-
-@app.post(
     "/trips/{trip_id}/options",
     response_model=OptionResponse,
     response_model_exclude_none=True,

@@ -91,6 +91,9 @@ Run single test: `uv run --directory apps/api pytest apps/api/tests/test_trips.p
 | `NVIDIA_API_KEY` | API | Optional NVIDIA NIM API key (`nvapi-...`); falls back to deterministic baseline if unset |
 | `NVIDIA_NIM_MODEL` | API | Optional NVIDIA NIM model ID (default `nvidia/nemotron-3.5-lightning-30b-a3b`) |
 | `NVIDIA_NIM_BASE_URL` | API | Optional NVIDIA NIM base URL (default `https://integrate.api.nvidia.com/v1`) |
+| `AMADEUS_CLIENT_ID` | API | Optional Amadeus API key for live option lookup (falls back to sandbox quotes if unset) |
+| `AMADEUS_CLIENT_SECRET` | API | Optional Amadeus API secret for live option lookup |
+| `AMADEUS_BASE_URL` | API | Optional Amadeus base URL (default `https://test.api.amadeus.com`) |
 | `POSTGRES_PASSWORD` | Docker Compose | Local DB password |
 | `POSTGRES_PORT` | Docker Compose | Local DB host port (default 5433) |
 | `WAYPOINT_API_URL` | Web | API base URL (default `http://127.0.0.1:8000`) |

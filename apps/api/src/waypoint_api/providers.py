@@ -60,6 +60,34 @@ def _parse_price(value: object) -> Decimal | None:
     return amount
 
 
+def _build_api_option(
+    *,
+    kind: str,
+    label: str,
+    total_price: Decimal,
+    currency: str,
+    cancellation: str,
+    source_url: str,
+    checked_at: datetime,
+    travel_minutes: int | None = None,
+    location_note: str | None = None,
+) -> Option:
+    return Option.model_validate(
+        {
+            "kind": kind,
+            "label": label,
+            "total_price": total_price,
+            "currency": currency,
+            "cancellation": cancellation,
+            "travel_minutes": travel_minutes,
+            "location_note": location_note,
+            "source_url": source_url,
+            "checked_at": checked_at,
+            "origin": "api",
+        }
+    )
+
+
 class SandboxOptionProvider:
     """Deterministic reference provider used when live provider keys are unset."""
 
@@ -76,92 +104,78 @@ class SandboxOptionProvider:
 
         if request.kind == "flight":
             candidates = [
-                Option(
+                _build_api_option(
                     kind="flight",
                     label=f"Value Direct ({origin} -> {dest})",
-                    total_price=float(round(trip.budget_total * Decimal("0.28"), 2)),
+                    total_price=round(trip.budget_total * Decimal("0.28"), 2),
                     currency=trip.currency,
                     cancellation="non_refundable",
                     travel_minutes=110,
                     location_note="Sandbox reference quote (not live pricing)",
-                    source_url=(
-                        f"https://sandbox.waypoint.local/flights/{dest_slug}/value-direct"
-                    ),  # type: ignore[arg-type]
+                    source_url=f"https://sandbox.waypoint.local/flights/{dest_slug}/value-direct",
                     checked_at=now,
-                    origin="api",
                 ),
-                Option(
+                _build_api_option(
                     kind="flight",
                     label=f"Flex Morning ({origin} -> {dest})",
-                    total_price=float(round(trip.budget_total * Decimal("0.35"), 2)),
+                    total_price=round(trip.budget_total * Decimal("0.35"), 2),
                     currency=trip.currency,
                     cancellation="partial",
                     travel_minutes=95,
                     location_note="Sandbox reference quote (not live pricing)",
-                    source_url=(
-                        f"https://sandbox.waypoint.local/flights/{dest_slug}/flex-morning"
-                    ),  # type: ignore[arg-type]
+                    source_url=f"https://sandbox.waypoint.local/flights/{dest_slug}/flex-morning",
                     checked_at=now,
-                    origin="api",
                 ),
-                Option(
+                _build_api_option(
                     kind="flight",
                     label=f"Refundable Prime ({origin} -> {dest})",
-                    total_price=float(round(trip.budget_total * Decimal("0.42"), 2)),
+                    total_price=round(trip.budget_total * Decimal("0.42"), 2),
                     currency=trip.currency,
                     cancellation="free",
                     travel_minutes=85,
                     location_note="Sandbox reference quote (not live pricing)",
                     source_url=(
                         f"https://sandbox.waypoint.local/flights/{dest_slug}/refundable-prime"
-                    ),  # type: ignore[arg-type]
+                    ),
                     checked_at=now,
-                    origin="api",
                 ),
             ]
         else:
             candidates = [
-                Option(
+                _build_api_option(
                     kind="lodging",
                     label=f"{trip.destination} Central Guesthouse ({nights}n)",
-                    total_price=float(round(trip.budget_total * Decimal("0.24"), 2)),
+                    total_price=round(trip.budget_total * Decimal("0.24"), 2),
                     currency=trip.currency,
                     cancellation="free",
                     travel_minutes=20,
                     location_note="Sandbox reference quote (not live pricing); central",
                     source_url=(
                         f"https://sandbox.waypoint.local/lodging/{dest_slug}/central-guesthouse"
-                    ),  # type: ignore[arg-type]
+                    ),
                     checked_at=now,
-                    origin="api",
                 ),
-                Option(
+                _build_api_option(
                     kind="lodging",
                     label=f"{trip.destination} Boutique Stay ({nights}n)",
-                    total_price=float(round(trip.budget_total * Decimal("0.36"), 2)),
+                    total_price=round(trip.budget_total * Decimal("0.36"), 2),
                     currency=trip.currency,
                     cancellation="partial",
                     travel_minutes=12,
                     location_note="Sandbox reference quote (not live pricing); walkable core",
-                    source_url=(
-                        f"https://sandbox.waypoint.local/lodging/{dest_slug}/boutique-stay"
-                    ),  # type: ignore[arg-type]
+                    source_url=f"https://sandbox.waypoint.local/lodging/{dest_slug}/boutique-stay",
                     checked_at=now,
-                    origin="api",
                 ),
-                Option(
+                _build_api_option(
                     kind="lodging",
                     label=f"{trip.destination} Quiet Outskirts Inn ({nights}n)",
-                    total_price=float(round(trip.budget_total * Decimal("0.18"), 2)),
+                    total_price=round(trip.budget_total * Decimal("0.18"), 2),
                     currency=trip.currency,
                     cancellation="non_refundable",
                     travel_minutes=40,
                     location_note="Sandbox reference quote (not live pricing); 40 min transit",
-                    source_url=(
-                        f"https://sandbox.waypoint.local/lodging/{dest_slug}/outskirts-inn"
-                    ),  # type: ignore[arg-type]
+                    source_url=f"https://sandbox.waypoint.local/lodging/{dest_slug}/outskirts-inn",
                     checked_at=now,
-                    origin="api",
                 ),
             ]
 
@@ -272,7 +286,7 @@ class AmadeusOptionProvider:
             stop_note = "Direct" if stops == 0 else f"{stops} stop(s)"
 
             options.append(
-                Option(
+                _build_api_option(
                     kind="flight",
                     label=f"{carrier} ({request.origin_code} -> {request.destination_code})",
                     total_price=total,
@@ -280,9 +294,8 @@ class AmadeusOptionProvider:
                     cancellation="unknown",
                     travel_minutes=duration_mins,
                     location_note=f"Amadeus offer; {stop_note}",
-                    source_url=source_url,  # type: ignore[arg-type]
+                    source_url=source_url,
                     checked_at=checked_at,
-                    origin="api",
                 )
             )
         return options[: request.max_results]
@@ -375,16 +388,15 @@ class AmadeusOptionProvider:
                 continue
 
             options.append(
-                Option(
+                _build_api_option(
                     kind="lodging",
                     label=name.strip(),
                     total_price=total,
                     currency=currency.upper(),
                     cancellation="unknown",
                     location_note=f"Amadeus hotel ({request.destination_code})",
-                    source_url=source_url,  # type: ignore[arg-type]
+                    source_url=source_url,
                     checked_at=checked_at,
-                    origin="api",
                 )
             )
         return options[: request.max_results]
