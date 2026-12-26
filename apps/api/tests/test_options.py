@@ -222,3 +222,90 @@ async def test_create_option_reports_database_write_failure(
 
     assert response.status_code == 503
     assert response.json() == {"detail": "trip option could not be saved"}
+
+
+async def test_update_option_updates_fields_and_clears_nullable(
+    client: AsyncClient, mocked_session: AsyncMock
+) -> None:
+    trip_id = uuid.uuid4()
+    option_id = uuid.uuid4()
+    option = make_option(trip_id, option_id=option_id)
+    mocked_session.get.side_effect = [make_trip(trip_id), option]
+    mocked_session.refresh.side_effect = None
+
+    response = await client.patch(
+        f"/trips/{trip_id}/options/{option_id}",
+        json={
+            "total_price": 7900,
+            "cancellation": "free",
+            "travel_minutes": None,
+            "location_note": None,
+            "source_url": "https://airline.example/flights/6e-204-v2",
+        },
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total_price"] == 7900.0
+    assert body["cancellation"] == "free"
+    assert "travel_minutes" not in body
+    assert "location_note" not in body
+    assert body["source_url"] == "https://airline.example/flights/6e-204-v2"
+    mocked_session.commit.assert_awaited_once()
+
+
+async def test_update_option_rejects_empty_and_null_required_fields(
+    client: AsyncClient, mocked_session: AsyncMock
+) -> None:
+    trip_id = uuid.uuid4()
+    option_id = uuid.uuid4()
+
+    empty_resp = await client.patch(f"/trips/{trip_id}/options/{option_id}", json={})
+    null_resp = await client.patch(
+        f"/trips/{trip_id}/options/{option_id}", json={"total_price": None}
+    )
+
+    assert empty_resp.status_code == 422
+    assert null_resp.status_code == 422
+
+
+async def test_update_option_returns_404_when_option_belongs_to_other_trip(
+    client: AsyncClient, mocked_session: AsyncMock
+) -> None:
+    trip_id = uuid.uuid4()
+    other_trip_id = uuid.uuid4()
+    option_id = uuid.uuid4()
+    mocked_session.get.side_effect = [
+        make_trip(trip_id),
+        make_option(other_trip_id, option_id=option_id),
+    ]
+
+    response = await client.patch(
+        f"/trips/{trip_id}/options/{option_id}",
+        json={"total_price": 7500},
+    )
+
+    assert response.status_code == 404
+    mocked_session.commit.assert_not_called()
+
+
+async def test_update_option_reports_database_write_failure(
+    client: AsyncClient, mocked_session: AsyncMock
+) -> None:
+    trip_id = uuid.uuid4()
+    option_id = uuid.uuid4()
+    mocked_session.get.side_effect = [
+        make_trip(trip_id),
+        make_option(trip_id, option_id=option_id),
+    ]
+    mocked_session.commit.side_effect = OperationalError(
+        "UPDATE trip_options", {}, RuntimeError("connection refused")
+    )
+
+    response = await client.patch(
+        f"/trips/{trip_id}/options/{option_id}",
+        json={"total_price": 7500},
+    )
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": "trip option could not be updated"}

@@ -99,6 +99,7 @@ export function TripItinerarySection({
   const [isDrafting, setIsDrafting] = useState(false);
   const [deletingDraftId, setDeletingDraftId] = useState<string | null>(null);
   const [copiedBrief, setCopiedBrief] = useState(false);
+  const [compareDraftId, setCompareDraftId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(
     initialLoadError
       ? "Could not load saved itinerary drafts from the API."
@@ -110,7 +111,46 @@ export function TripItinerarySection({
     itineraries[0] ??
     null;
 
+  const compareDraft =
+    compareDraftId && activeDraft && compareDraftId !== activeDraft.id
+      ? (itineraries.find((draft) => draft.id === compareDraftId) ?? null)
+      : null;
+
   const optionById = new Map(options.map((option) => [option.id, option]));
+
+  const diffSummary =
+    activeDraft && compareDraft
+      ? (() => {
+          const baseOptions = new Set(compareDraft.selected_option_ids);
+          const nextOptions = new Set(activeDraft.selected_option_ids);
+          const addedOptionIds = activeDraft.selected_option_ids.filter(
+            (id) => !baseOptions.has(id)
+          );
+          const removedOptionIds = compareDraft.selected_option_ids.filter(
+            (id) => !nextOptions.has(id)
+          );
+          const dayNumbers = Array.from(
+            new Set([
+              ...compareDraft.days.map((day) => day.day),
+              ...activeDraft.days.map((day) => day.day),
+            ])
+          ).sort((a, b) => a - b);
+          const days = dayNumbers
+            .map((dayNum) => {
+              const basePlan =
+                compareDraft.days.find((day) => day.day === dayNum)?.plan ?? [];
+              const nextPlan =
+                activeDraft.days.find((day) => day.day === dayNum)?.plan ?? [];
+              const baseSet = new Set(basePlan);
+              const nextSet = new Set(nextPlan);
+              const added = nextPlan.filter((line) => !baseSet.has(line));
+              const removed = basePlan.filter((line) => !nextSet.has(line));
+              return { day: dayNum, added, removed };
+            })
+            .filter((entry) => entry.added.length > 0 || entry.removed.length > 0);
+          return { addedOptionIds, removedOptionIds, days };
+        })()
+      : null;
 
   async function draftItinerary(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -295,31 +335,159 @@ export function TripItinerarySection({
       {activeDraft && (
         <div className="mt-8 space-y-6 border-t border-slate-100 pt-6">
           {itineraries.length > 1 && (
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-medium uppercase tracking-wide text-slate-500">
-                Saved drafts:
-              </span>
-              {itineraries.map((draft, index) => {
-                const isActive = draft.id === activeDraft.id;
-                return (
-                  <button
-                    key={draft.id}
-                    className={`rounded-full px-3 py-1 text-xs font-medium transition ${
-                      isActive
-                        ? "bg-blue-700 text-white"
-                        : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                    }`}
-                    onClick={() => setActiveDraftId(draft.id)}
-                    type="button"
-                  >
-                    v{itineraries.length - index} &middot;{" "}
-                    {new Date(draft.created_at).toLocaleTimeString([], {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
-                  </button>
-                );
-              })}
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-medium uppercase tracking-wide text-slate-500">
+                  Saved drafts:
+                </span>
+                {itineraries.map((draft, index) => {
+                  const isActive = draft.id === activeDraft.id;
+                  return (
+                    <button
+                      key={draft.id}
+                      className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                        isActive
+                          ? "bg-blue-700 text-white"
+                          : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                      }`}
+                      onClick={() => {
+                        setActiveDraftId(draft.id);
+                        if (compareDraftId === draft.id) {
+                          setCompareDraftId(null);
+                        }
+                      }}
+                      type="button"
+                    >
+                      v{itineraries.length - index} &middot;{" "}
+                      {new Date(draft.created_at).toLocaleTimeString([], {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                    </button>
+                  );
+                })}
+                <select
+                  aria-label="Compare active draft against"
+                  className="ml-auto rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-700"
+                  onChange={(event) =>
+                    setCompareDraftId(event.target.value || null)
+                  }
+                  value={compareDraft?.id ?? ""}
+                >
+                  <option value="">Compare with...</option>
+                  {itineraries.map((draft, index) =>
+                    draft.id === activeDraft.id ? null : (
+                      <option key={draft.id} value={draft.id}>
+                        v{itineraries.length - index} (
+                        {new Date(draft.created_at).toLocaleTimeString([], {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                        )
+                      </option>
+                    )
+                  )}
+                </select>
+              </div>
+
+              {compareDraft && diffSummary && (
+                <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-4 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-semibold uppercase tracking-wide text-blue-800">
+                      Draft diff (selected baseline &rarr; active)
+                    </p>
+                    <button
+                      className="font-medium text-slate-600 hover:text-slate-800"
+                      onClick={() => setCompareDraftId(null)}
+                      type="button"
+                    >
+                      Close diff
+                    </button>
+                  </div>
+
+                  {compareDraft.generator !== activeDraft.generator ||
+                  compareDraft.model !== activeDraft.model ? (
+                    <p className="mt-2 text-slate-700">
+                      <span className="font-medium">Generator:</span>{" "}
+                      {compareDraft.generator}
+                      {compareDraft.model ? ` (${compareDraft.model})` : ""}{" "}
+                      &rarr; {activeDraft.generator}
+                      {activeDraft.model ? ` (${activeDraft.model})` : ""}
+                    </p>
+                  ) : null}
+
+                  {(diffSummary.addedOptionIds.length > 0 ||
+                    diffSummary.removedOptionIds.length > 0) && (
+                    <div className="mt-2 space-y-1">
+                      <p className="font-medium text-slate-700">
+                        Grounded options changed:
+                      </p>
+                      {diffSummary.addedOptionIds.map((id) => (
+                        <p key={`add-${id}`} className="text-emerald-800">
+                          + {optionById.get(id)?.label ?? id.slice(0, 8)}
+                        </p>
+                      ))}
+                      {diffSummary.removedOptionIds.map((id) => (
+                        <p
+                          key={`rem-${id}`}
+                          className="text-red-700 line-through"
+                        >
+                          - {optionById.get(id)?.label ?? id.slice(0, 8)}
+                        </p>
+                      ))}
+                    </div>
+                  )}
+
+                  {compareDraft.tradeoff_summary !==
+                    activeDraft.tradeoff_summary && (
+                    <div className="mt-2 space-y-1">
+                      <p className="font-medium text-slate-700">
+                        Trade-off summary changed:
+                      </p>
+                      <p className="text-red-700 line-through">
+                        {compareDraft.tradeoff_summary}
+                      </p>
+                      <p className="text-emerald-800">
+                        {activeDraft.tradeoff_summary}
+                      </p>
+                    </div>
+                  )}
+
+                  {diffSummary.days.length > 0 ? (
+                    <div className="mt-3 space-y-2 border-t border-blue-100 pt-2">
+                      {diffSummary.days.map((entry) => (
+                        <div key={entry.day}>
+                          <p className="font-semibold text-slate-700">
+                            Day {entry.day}
+                          </p>
+                          {entry.removed.map((line, idx) => (
+                            <p
+                              key={`r-${idx}`}
+                              className="text-red-700 line-through"
+                            >
+                              - {line}
+                            </p>
+                          ))}
+                          {entry.added.map((line, idx) => (
+                            <p key={`a-${idx}`} className="text-emerald-800">
+                              + {line}
+                            </p>
+                          ))}
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    diffSummary.addedOptionIds.length === 0 &&
+                    diffSummary.removedOptionIds.length === 0 &&
+                    compareDraft.tradeoff_summary ===
+                      activeDraft.tradeoff_summary && (
+                      <p className="mt-2 text-slate-600">
+                        No differences found between these two drafts.
+                      </p>
+                    )
+                  )}
+                </div>
+              )}
             </div>
           )}
 

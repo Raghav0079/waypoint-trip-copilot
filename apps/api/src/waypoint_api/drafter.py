@@ -60,9 +60,16 @@ def _summarize_budget(
         f"{trip.budget_total:,.2f} budget."
     ]
     if mismatched:
+        by_currency: dict[str, Decimal] = {}
+        for opt in mismatched:
+            current = by_currency.get(opt.currency, Decimal("0"))
+            by_currency[opt.currency] = current + opt.total_price
+        breakdown = ", ".join(
+            f"{code} {total:,.2f}" for code, total in sorted(by_currency.items())
+        )
         parts.append(
-            f"{len(mismatched)} selected option(s) use another currency and are excluded "
-            "from the remaining total."
+            f"Unconverted options in other currencies (excluded from {trip.currency} "
+            f"remaining budget): {breakdown}."
         )
     cancellations = ", ".join(f"{opt.kind}: {opt.cancellation}" for opt in selected_options)
     parts.append(f"Cancellation terms: {cancellations}.")

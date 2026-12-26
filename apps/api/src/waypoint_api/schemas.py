@@ -118,6 +118,32 @@ class TripResponse(TripRequest):
     created_at: ISOAwareDatetime
 
 
+class TripUpdate(StrictModel):
+    destination: (
+        Annotated[
+            str,
+            StringConstraints(strip_whitespace=True, min_length=1, max_length=200),
+        ]
+        | None
+    ) = None
+    start: ISODate | None = None
+    end: ISODate | None = None
+    budget_total: Money | None = None
+    currency: Annotated[str, StringConstraints(pattern=r"^[A-Z]{3}$")] | None = None
+    pace: Literal["relaxed", "balanced", "packed"] | None = None
+    preferences: list[NonEmptyString] | None = None
+    constraints: list[NonEmptyString] | None = None
+
+    @model_validator(mode="after")
+    def validate_patch(self) -> "TripUpdate":
+        if not self.model_fields_set:
+            raise ValueError("at least one field must be provided")
+        for field_name in self.model_fields_set:
+            if getattr(self, field_name) is None:
+                raise ValueError(f"{field_name} cannot be null")
+        return self
+
+
 class Option(StrictModel):
     kind: Literal["flight", "lodging"]
     label: NonEmptyString
@@ -137,6 +163,29 @@ class OptionResponse(Option):
     id: UUID
     trip_id: UUID
     created_at: ISOAwareDatetime
+
+
+class OptionUpdate(StrictModel):
+    kind: Literal["flight", "lodging"] | None = None
+    label: NonEmptyString | None = None
+    total_price: Money | None = None
+    currency: Annotated[str, StringConstraints(pattern=r"^[A-Z]{3}$")] | None = None
+    cancellation: Literal["free", "partial", "non_refundable", "unknown"] | None = None
+    travel_minutes: int | None = Field(default=None, ge=0)
+    location_note: str | None = None
+    source_url: HttpUrl | None = None
+    checked_at: ISOAwareDatetime | None = None
+    origin: Literal["api", "manual"] | None = None
+
+    @model_validator(mode="after")
+    def validate_patch(self) -> "OptionUpdate":
+        if not self.model_fields_set:
+            raise ValueError("at least one field must be provided")
+        nullable_fields = {"travel_minutes", "location_note"}
+        for field_name in self.model_fields_set:
+            if field_name not in nullable_fields and getattr(self, field_name) is None:
+                raise ValueError(f"{field_name} cannot be null")
+        return self
 
 
 def parse_iata_code(value: object) -> object:

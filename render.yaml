@@ -24,6 +24,12 @@ services:
         sync: false
       - key: NVIDIA_NIM_MODEL
         value: nvidia/nemotron-3.5-lightning-30b-a3b
+      - key: AMADEUS_CLIENT_ID
+        sync: false
+      - key: AMADEUS_CLIENT_SECRET
+        sync: false
+      - key: AMADEUS_BASE_URL
+        value: https://test.api.amadeus.com
 
   - type: web
     name: waypoint-web

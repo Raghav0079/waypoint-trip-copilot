@@ -54,9 +54,46 @@ jobs:
           terraform -chdir=infra/terraform init -backend=false -input=false
           terraform -chdir=infra/terraform validate
 
+  db-migrations:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: waypoint
+          POSTGRES_PASSWORD: waypoint_test_password
+          POSTGRES_DB: waypoint
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql+asyncpg://waypoint:waypoint_test_password@localhost:5432/waypoint
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@v5
+
+      - name: Install API dependencies
+        run: uv sync --locked --extra dev --directory apps/api
+
+      - name: Verify Alembic upgrade and downgrade
+        run: |
+          uv run --directory apps/api alembic upgrade head
+          uv run --directory apps/api alembic current
+          uv run --directory apps/api alembic downgrade base
+          uv run --directory apps/api alembic upgrade head
+
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.GCP_PROJECT_ID != ''
-    needs: validate
+    needs: [validate, db-migrations]
     runs-on: ubuntu-latest
     permissions:
       contents: read

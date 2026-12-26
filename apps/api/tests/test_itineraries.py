@@ -373,3 +373,43 @@ async def test_delete_itinerary_returns_404_when_draft_belongs_to_other_trip(
 
     assert response.status_code == 404
     mocked_session.delete.assert_not_called()
+
+
+async def test_create_itinerary_lists_unconverted_currency_subtotals(
+    client: AsyncClient,
+    mocked_session: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("NVIDIA_API_KEY", raising=False)
+    trip_id = uuid.uuid4()
+    inr_opt = make_option(trip_id)
+    usd_opt = TripOptionRecord(
+        id=uuid.uuid4(),
+        trip_id=trip_id,
+        kind="lodging",
+        label="Hotel USD",
+        total_price=Decimal("120.5000"),
+        currency="USD",
+        cancellation="free",
+        travel_minutes=None,
+        location_note=None,
+        source_url="https://hotel.example/usd",
+        checked_at=datetime(2027, 1, 2, 9, 30, tzinfo=UTC),
+        origin="manual",
+        created_at=datetime(2027, 1, 2, 9, 31, tzinfo=UTC),
+    )
+    mocked_session.get.return_value = make_trip(trip_id)
+    scalar_result = MagicMock()
+    scalar_result.all.return_value = [inr_opt, usd_opt]
+    mocked_session.scalars.return_value = scalar_result
+
+    response = await client.post(
+        f"/trips/{trip_id}/itineraries",
+        json={"selected_option_ids": [str(inr_opt.id), str(usd_opt.id)]},
+    )
+
+    assert response.status_code == 201
+    summary = response.json()["tradeoff_summary"]
+    assert "INR 16,600.00" in summary
+    assert "Unconverted options in other currencies" in summary
+    assert "USD 120.50" in summary

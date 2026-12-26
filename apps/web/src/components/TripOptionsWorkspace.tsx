@@ -6,10 +6,12 @@ import {
   OptionSchema,
   OptionSearchRequestSchema,
   OptionSearchResponseSchema,
+  OptionUpdateSchema,
   type ItineraryDraftResponse,
   type Option,
   type OptionResponse,
   type OptionSearchResponse,
+  type OptionUpdate,
   type TripResponse,
 } from "@waypoint/schemas";
 import { TripItinerarySection } from "@/components/TripItinerarySection";
@@ -118,6 +120,18 @@ export function TripOptionsWorkspace({
   const [checkedAt, setCheckedAt] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editLabel, setEditLabel] = useState("");
+  const [editPrice, setEditPrice] = useState("");
+  const [editCurrency, setEditCurrency] = useState(trip.currency);
+  const [editCancellation, setEditCancellation] =
+    useState<Option["cancellation"]>("unknown");
+  const [editTravelMinutes, setEditTravelMinutes] = useState("");
+  const [editLocationNote, setEditLocationNote] = useState("");
+  const [editSourceUrl, setEditSourceUrl] = useState("");
+  const [editCheckedAt, setEditCheckedAt] = useState("");
+  const [editError, setEditError] = useState<string | null>(null);
   const renderedAtMs = Date.parse(renderedAtIso);
 
   const [searchKind, setSearchKind] = useState<Option["kind"]>("flight");
@@ -149,6 +163,15 @@ export function TripOptionsWorkspace({
   const currencyMismatches = selectedPair.filter(
     (item) => item.currency !== trip.currency
   );
+  const mismatchTotalsByCurrency = Array.from(
+    currencyMismatches.reduce((totals, item) => {
+      totals.set(
+        item.currency,
+        (totals.get(item.currency) ?? 0) + item.total_price
+      );
+      return totals;
+    }, new Map<string, number>())
+  ).sort(([a], [b]) => a.localeCompare(b));
   const matchingCurrencyTotal = selectedPair
     .filter((item) => item.currency === trip.currency)
     .reduce((sum, item) => sum + item.total_price, 0);
@@ -318,6 +341,95 @@ export function TripOptionsWorkspace({
     }
   }
 
+  function startEditingOption(option: OptionResponse) {
+    setEditingId(option.id);
+    setEditLabel(option.label);
+    setEditPrice(String(option.total_price));
+    setEditCurrency(option.currency);
+    setEditCancellation(option.cancellation);
+    setEditTravelMinutes(
+      option.travel_minutes !== undefined ? String(option.travel_minutes) : ""
+    );
+    setEditLocationNote(option.location_note ?? "");
+    setEditSourceUrl(option.source_url);
+    setEditCheckedAt(toLocalDateTimeInput(new Date(option.checked_at)));
+    setEditError(null);
+  }
+
+  async function patchOption(
+    optionId: string,
+    patch: OptionUpdate,
+    onError: (message: string) => void
+  ): Promise<boolean> {
+    setUpdatingId(optionId);
+    try {
+      const response = await fetch(
+        `/api/trips/${trip.id}/options/${optionId}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(patch),
+        }
+      );
+      const body: unknown = await response.json();
+      if (!response.ok) {
+        onError(errorDetail(body) ?? "Could not update the option.");
+        return false;
+      }
+      const parsed = OptionResponseSchema.safeParse(body);
+      if (!parsed.success) {
+        onError("The API returned an invalid option response.");
+        return false;
+      }
+      setOptions((current) =>
+        current.map((item) => (item.id === optionId ? parsed.data : item))
+      );
+      return true;
+    } catch (patchError) {
+      console.error("Option update failed", patchError);
+      onError("Could not reach the trip service to update the option.");
+      return false;
+    } finally {
+      setUpdatingId(null);
+    }
+  }
+
+  async function saveOptionEdit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!editingId) return;
+    setEditError(null);
+
+    const parsedCheckedAt = editCheckedAt ? new Date(editCheckedAt) : new Date();
+    if (Number.isNaN(parsedCheckedAt.getTime())) {
+      setEditError("Provide a valid checked timestamp.");
+      return;
+    }
+
+    const parsed = OptionUpdateSchema.safeParse({
+      label: editLabel,
+      total_price: Number(editPrice),
+      currency: editCurrency.trim().toUpperCase(),
+      cancellation: editCancellation,
+      travel_minutes:
+        editTravelMinutes.trim() === "" ? null : Number(editTravelMinutes),
+      location_note:
+        editLocationNote.trim() === "" ? null : editLocationNote.trim(),
+      source_url: editSourceUrl.trim(),
+      checked_at: parsedCheckedAt.toISOString(),
+    });
+    if (!parsed.success) {
+      setEditError(
+        parsed.error.issues[0]?.message ?? "Check the updated option details."
+      );
+      return;
+    }
+
+    const saved = await patchOption(editingId, parsed.data, setEditError);
+    if (saved) {
+      setEditingId(null);
+    }
+  }
+
   async function removeOption(optionId: string) {
     setError(null);
     setDeletingId(optionId);
@@ -380,10 +492,12 @@ export function TripOptionsWorkspace({
                 ? `${trip.currency} ${matchingCurrencyTotal.toLocaleString()}`
                 : "None selected"}
             </dd>
-            {currencyMismatches.length > 0 && (
+            {mismatchTotalsByCurrency.length > 0 && (
               <p className="mt-1 text-xs text-amber-700">
-                Excludes {currencyMismatches.length} option(s) in another
-                currency.
+                Unconverted (excluded):{" "}
+                {mismatchTotalsByCurrency
+                  .map(([code, total]) => `${code} ${total.toLocaleString()}`)
+                  .join(", ")}
               </p>
             )}
           </div>
@@ -511,26 +625,294 @@ export function TripOptionsWorkspace({
                         </p>
                         {renderedAtMs - Date.parse(option.checked_at) >
                           STALE_THRESHOLD_MS && (
-                          <span className="mt-1 inline-block rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium text-amber-800">
-                            Stale (&gt;24h) — re-verify quote
-                          </span>
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                            <span className="inline-block rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium text-amber-800">
+                              Stale (&gt;24h)
+                            </span>
+                            <button
+                              className="text-[11px] font-medium text-blue-700 underline hover:text-blue-800 disabled:opacity-50"
+                              disabled={updatingId === option.id}
+                              onClick={() =>
+                                void patchOption(
+                                  option.id,
+                                  { checked_at: new Date().toISOString() },
+                                  setError
+                                )
+                              }
+                              type="button"
+                            >
+                              Mark checked now
+                            </button>
+                          </div>
                         )}
                       </td>
                       <td className="py-3 text-right align-top">
-                        <button
-                          className="text-xs font-medium text-red-700 hover:text-red-800 disabled:opacity-50"
-                          disabled={deletingId === option.id}
-                          onClick={() => void removeOption(option.id)}
-                          type="button"
-                        >
-                          {deletingId === option.id ? "Removing..." : "Remove"}
-                        </button>
+                        <div className="flex justify-end gap-2">
+                          <button
+                            className="text-xs font-medium text-blue-700 hover:text-blue-800"
+                            onClick={() => startEditingOption(option)}
+                            type="button"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            className="text-xs font-medium text-red-700 hover:text-red-800 disabled:opacity-50"
+                            disabled={deletingId === option.id}
+                            onClick={() => void removeOption(option.id)}
+                            type="button"
+                          >
+                            {deletingId === option.id ? "Removing..." : "Remove"}
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {editingId && (
+          <form
+            className="mt-5 space-y-3 rounded-xl border border-blue-200 bg-blue-50/40 p-4"
+            onSubmit={(event) => void saveOptionEdit(event)}
+          >
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-semibold uppercase tracking-wide text-blue-800">
+                Edit option
+              </p>
+              <button
+                className="text-xs font-medium text-slate-600 hover:text-slate-800"
+                onClick={() => {
+                  setEditingId(null);
+                  setEditError(null);
+                }}
+                type="button"
+              >
+                Cancel
+              </button>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-4">
+              <div className="sm:col-span-2">
+                <label className="text-xs font-medium" htmlFor="edit-opt-label">
+                  Label
+                </label>
+                <input
+                  className={fieldClassName}
+                  id="edit-opt-label"
+                  onChange={(event) => setEditLabel(event.target.value)}
+                  required
+                  value={editLabel}
+                />
+              </div>
+              <div>
+                <label className="text-xs font-medium" htmlFor="edit-opt-price">
+                  Total price
+                </label>
+                <input
+                  className={fieldClassName}
+                  id="edit-opt-price"
+                  min="0"
+                  onChange={(event) => setEditPrice(event.target.value)}
+                  required
+                  step="0.01"
+                  type="number"
+                  value={editPrice}
+                />
+              </div>
+              <div>
+                <label
+                  className="text-xs font-medium"
+                  htmlFor="edit-opt-currency"
+                >
+                  Currency
+                </label>
+                <input
+                  autoCapitalize="characters"
+                  className={fieldClassName}
+                  id="edit-opt-currency"
+                  maxLength={3}
+                  minLength={3}
+                  onChange={(event) => setEditCurrency(event.target.value)}
+                  required
+                  value={editCurrency}
+                />
+              </div>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-4">
+              <div>
+                <label
+                  className="text-xs font-medium"
+                  htmlFor="edit-opt-cancellation"
+                >
+                  Cancellation
+                </label>
+                <select
+                  className={fieldClassName}
+                  id="edit-opt-cancellation"
+                  onChange={(event) => {
+                    const next = cancellations.find(
+                      (item) => item.value === event.target.value
+                    );
+                    if (next) setEditCancellation(next.value);
+                  }}
+                  value={editCancellation}
+                >
+                  {cancellations.map((item) => (
+                    <option key={item.value} value={item.value}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label
+                  className="text-xs font-medium"
+                  htmlFor="edit-opt-transit"
+                >
+                  Transit minutes
+                </label>
+                <input
+                  className={fieldClassName}
+                  id="edit-opt-transit"
+                  min="0"
+                  onChange={(event) => setEditTravelMinutes(event.target.value)}
+                  placeholder="Optional"
+                  step="1"
+                  type="number"
+                  value={editTravelMinutes}
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="text-xs font-medium" htmlFor="edit-opt-source">
+                  Source URL
+                </label>
+                <input
+                  className={fieldClassName}
+                  id="edit-opt-source"
+                  onChange={(event) => setEditSourceUrl(event.target.value)}
+                  required
+                  type="url"
+                  value={editSourceUrl}
+                />
+              </div>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="text-xs font-medium" htmlFor="edit-opt-note">
+                  Location or trade-off note
+                </label>
+                <input
+                  className={fieldClassName}
+                  id="edit-opt-note"
+                  onChange={(event) => setEditLocationNote(event.target.value)}
+                  value={editLocationNote}
+                />
+              </div>
+              <div>
+                <div className="flex items-center justify-between">
+                  <label
+                    className="text-xs font-medium"
+                    htmlFor="edit-opt-checked"
+                  >
+                    Checked at
+                  </label>
+                  <button
+                    className="text-[11px] font-medium text-blue-700 hover:text-blue-800"
+                    onClick={() =>
+                      setEditCheckedAt(toLocalDateTimeInput(new Date()))
+                    }
+                    type="button"
+                  >
+                    Use now
+                  </button>
+                </div>
+                <input
+                  className={fieldClassName}
+                  id="edit-opt-checked"
+                  onChange={(event) => setEditCheckedAt(event.target.value)}
+                  type="datetime-local"
+                  value={editCheckedAt}
+                />
+              </div>
+            </div>
+            {editError && (
+              <p
+                className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-800"
+                role="alert"
+              >
+                {editError}
+              </p>
+            )}
+            <button
+              className="rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white transition hover:bg-blue-800 disabled:opacity-60"
+              disabled={updatingId === editingId}
+              type="submit"
+            >
+              {updatingId === editingId ? "Saving..." : "Save option"}
+            </button>
+          </form>
+        )}
+
+        {selectedPair.length >= 2 && (
+          <div className="mt-6 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+              Side-by-side comparison
+            </h3>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              {selectedPair.map((item) => {
+                const pct =
+                  item.currency === trip.currency && trip.budget_total > 0
+                    ? ((item.total_price / trip.budget_total) * 100).toFixed(1)
+                    : null;
+                const isStale =
+                  renderedAtMs - Date.parse(item.checked_at) >
+                  STALE_THRESHOLD_MS;
+                return (
+                  <div
+                    key={item.id}
+                    className="rounded-lg border border-slate-200 bg-white p-3 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="rounded bg-slate-100 px-1.5 py-0.5 font-medium capitalize text-slate-700">
+                        {item.kind}
+                      </span>
+                      <span
+                        className={`rounded-full px-2 py-0.5 font-medium ${cancellationStyles[item.cancellation]}`}
+                      >
+                        {cancellationLabels[item.cancellation]}
+                      </span>
+                    </div>
+                    <p className="mt-2 text-sm font-semibold text-slate-900">
+                      {item.label}
+                    </p>
+                    <dl className="mt-2 grid grid-cols-2 gap-y-1 text-slate-600">
+                      <dt>Price</dt>
+                      <dd className="text-right font-medium text-slate-900">
+                        {item.currency} {item.total_price.toLocaleString()}
+                        {pct !== null ? ` (${pct}%)` : ""}
+                      </dd>
+                      <dt>Transit</dt>
+                      <dd className="text-right">
+                        {item.travel_minutes !== undefined
+                          ? `${item.travel_minutes} min`
+                          : "—"}
+                      </dd>
+                      <dt>Source</dt>
+                      <dd className="text-right capitalize">
+                        {item.origin} &middot;{" "}
+                        {isStale ? (
+                          <span className="text-amber-700">stale</span>
+                        ) : (
+                          <span className="text-emerald-700">fresh</span>
+                        )}
+                      </dd>
+                    </dl>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
       </div>

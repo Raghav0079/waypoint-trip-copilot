@@ -21,6 +21,32 @@ export const TripRequestSchema = z
     path: ["end"],
   });
 
+export const TripUpdateSchema = z
+  .object({
+    destination: tripRequestShape.destination.optional(),
+    start: tripRequestShape.start.optional(),
+    end: tripRequestShape.end.optional(),
+    budget_total: tripRequestShape.budget_total.optional(),
+    currency: currencySchema.optional(),
+    pace: tripRequestShape.pace.optional(),
+    preferences: tripRequestShape.preferences.optional(),
+    constraints: tripRequestShape.constraints.optional(),
+  })
+  .strict()
+  .refine((patch) => Object.keys(patch).length > 0, {
+    message: "at least one field must be provided",
+  })
+  .refine(
+    (patch) =>
+      patch.start === undefined ||
+      patch.end === undefined ||
+      patch.end > patch.start,
+    {
+      message: "end must be after start",
+      path: ["end"],
+    }
+  );
+
 export const TripIdSchema = z.uuid();
 
 export const TripResponseSchema = TripRequestSchema.safeExtend({
@@ -44,6 +70,30 @@ export const OptionSchema = z
     origin: z.enum(["api", "manual"]),
   })
   .strict();
+
+export const OptionUpdateSchema = z
+  .object({
+    kind: z.enum(["flight", "lodging"]).optional(),
+    label: z.string().trim().min(1).optional(),
+    total_price: z.number().finite().nonnegative().optional(),
+    currency: currencySchema.optional(),
+    cancellation: z
+      .enum(["free", "partial", "non_refundable", "unknown"])
+      .optional(),
+    travel_minutes: z.number().int().nonnegative().nullable().optional(),
+    location_note: z.string().nullable().optional(),
+    source_url: z
+      .string()
+      .url()
+      .refine((value) => /^https?:/.test(value))
+      .optional(),
+    checked_at: z.iso.datetime({ offset: true }).optional(),
+    origin: z.enum(["api", "manual"]).optional(),
+  })
+  .strict()
+  .refine((patch) => Object.keys(patch).length > 0, {
+    message: "at least one field must be provided",
+  });
 
 export const OptionResponseSchema = OptionSchema.safeExtend({
   id: TripIdSchema,
@@ -115,8 +165,10 @@ export const ItineraryDraftResponseSchema = z
 export const ItineraryDraftListSchema = z.array(ItineraryDraftResponseSchema);
 
 export type TripRequest = z.infer<typeof TripRequestSchema>;
+export type TripUpdate = z.infer<typeof TripUpdateSchema>;
 export type TripResponse = z.infer<typeof TripResponseSchema>;
 export type Option = z.infer<typeof OptionSchema>;
+export type OptionUpdate = z.infer<typeof OptionUpdateSchema>;
 export type OptionResponse = z.infer<typeof OptionResponseSchema>;
 export type OptionSearchRequest = z.infer<typeof OptionSearchRequestSchema>;
 export type OptionSearchResponse = z.infer<typeof OptionSearchResponseSchema>;

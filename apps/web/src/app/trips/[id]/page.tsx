@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { DeleteTripButton } from "@/components/DeleteTripButton";
+import { TripHeader } from "@/components/TripHeader";
 import { TripOptionsWorkspace } from "@/components/TripOptionsWorkspace";
 import {
   fetchTripById,
@@ -57,62 +57,7 @@ export default async function TripWorkspacePage({
         &larr; Back to trip planner
       </Link>
 
-      <header className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-blue-700">
-              Trip workspace
-            </p>
-            <h1 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900 sm:text-4xl">
-              {trip.destination}
-            </h1>
-            <p className="mt-2 text-sm text-slate-600">
-              {trip.start} to {trip.end}
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium capitalize text-slate-700">
-              {trip.pace} pace
-            </span>
-            <DeleteTripButton tripId={trip.id} />
-          </div>
-        </div>
-
-        <dl className="mt-6 grid gap-4 border-t border-slate-100 pt-6 sm:grid-cols-3">
-          <div>
-            <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">
-              Total budget
-            </dt>
-            <dd className="mt-1 text-lg font-semibold text-slate-900">
-              {trip.currency} {trip.budget_total.toLocaleString()}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">
-              Preferences
-            </dt>
-            <dd className="mt-1 text-sm text-slate-700">
-              {trip.preferences.length > 0
-                ? trip.preferences.join(", ")
-                : "None specified"}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">
-              Constraints
-            </dt>
-            <dd className="mt-1 text-sm text-slate-700">
-              {trip.constraints.length > 0
-                ? trip.constraints.join(", ")
-                : "None specified"}
-            </dd>
-          </div>
-        </dl>
-
-        <p className="mt-6 text-xs text-slate-400">
-          Trip ID: {trip.id} &middot; Saved {trip.created_at}
-        </p>
-      </header>
+      <TripHeader trip={trip} />
 
       <TripOptionsWorkspace
         initialItineraries={initialItineraries ?? []}

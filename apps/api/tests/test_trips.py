@@ -229,3 +229,84 @@ async def test_delete_trip_removes_record(
     assert response.status_code == 204
     mocked_session.delete.assert_awaited_once_with(record)
     mocked_session.commit.assert_awaited_once()
+
+
+async def test_update_trip_updates_fields(
+    client: AsyncClient, mocked_session: AsyncMock
+) -> None:
+    trip_id = uuid.uuid4()
+    record = make_trip_record(trip_id=trip_id)
+    mocked_session.get.return_value = record
+    mocked_session.refresh.side_effect = None
+
+    response = await client.patch(
+        f"/trips/{trip_id}",
+        json={"destination": "Udaipur", "budget_total": 32000, "pace": "relaxed"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["destination"] == "Udaipur"
+    assert body["budget_total"] == 32000.0
+    assert body["pace"] == "relaxed"
+    assert record.destination == "Udaipur"
+    mocked_session.commit.assert_awaited_once()
+
+
+async def test_update_trip_rejects_empty_patch(
+    client: AsyncClient, mocked_session: AsyncMock
+) -> None:
+    trip_id = uuid.uuid4()
+
+    response = await client.patch(f"/trips/{trip_id}", json={})
+
+    assert response.status_code == 422
+
+
+async def test_update_trip_rejects_null_field(
+    client: AsyncClient, mocked_session: AsyncMock
+) -> None:
+    trip_id = uuid.uuid4()
+
+    response = await client.patch(f"/trips/{trip_id}", json={"destination": None})
+
+    assert response.status_code == 422
+
+
+async def test_update_trip_rejects_end_before_existing_start(
+    client: AsyncClient, mocked_session: AsyncMock
+) -> None:
+    trip_id = uuid.uuid4()
+    mocked_session.get.return_value = make_trip_record(trip_id=trip_id)
+
+    response = await client.patch(f"/trips/{trip_id}", json={"end": "2027-01-10"})
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": "end must be after start"}
+    mocked_session.commit.assert_not_called()
+
+
+async def test_update_trip_returns_404_when_missing(
+    client: AsyncClient, mocked_session: AsyncMock
+) -> None:
+    trip_id = uuid.uuid4()
+    mocked_session.get.return_value = None
+
+    response = await client.patch(f"/trips/{trip_id}", json={"pace": "packed"})
+
+    assert response.status_code == 404
+
+
+async def test_update_trip_reports_database_write_failure(
+    client: AsyncClient, mocked_session: AsyncMock
+) -> None:
+    trip_id = uuid.uuid4()
+    mocked_session.get.return_value = make_trip_record(trip_id=trip_id)
+    mocked_session.commit.side_effect = OperationalError(
+        "UPDATE trips", {}, RuntimeError("connection refused")
+    )
+
+    response = await client.patch(f"/trips/{trip_id}", json={"pace": "packed"})
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": "trip request could not be updated"}

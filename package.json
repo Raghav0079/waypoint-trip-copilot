@@ -14,6 +14,7 @@
     "api:test": "uv run --directory apps/api pytest",
     "lint": "npm run schemas:typecheck && npm run web:lint && npm run api:lint",
     "typecheck": "npm run web:typecheck && npm run api:typecheck",
-    "test": "npm run api:test"
+    "test": "npm run api:test",
+    "check": "npm run lint && npm run typecheck && npm test"
   }
 }

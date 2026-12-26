@@ -29,8 +29,10 @@ from waypoint_api.schemas import (
     OptionResponse,
     OptionSearchRequest,
     OptionSearchResponse,
+    OptionUpdate,
     TripRequest,
     TripResponse,
+    TripUpdate,
 )
 
 logger = logging.getLogger(__name__)
@@ -124,6 +126,33 @@ async def get_trip(
     return TripResponse.model_validate(record)
 
 
+@app.patch("/trips/{trip_id}", response_model=TripResponse)
+async def update_trip(
+    trip_id: UUID,
+    patch: TripUpdate,
+    session: Annotated[AsyncSession, Depends(database_session)],
+) -> TripResponse:
+    record = await _load_trip(trip_id, session)
+    updates = patch.model_dump(exclude_unset=True)
+    effective_start = updates.get("start", record.start)
+    effective_end = updates.get("end", record.end)
+    if effective_end <= effective_start:
+        raise HTTPException(status_code=422, detail="end must be after start")
+
+    for field_name, value in updates.items():
+        setattr(record, field_name, value)
+
+    try:
+        await session.commit()
+        await session.refresh(record)
+    except SQLAlchemyError as exc:
+        await session.rollback()
+        logger.exception("Failed to update trip request %s", trip_id)
+        raise HTTPException(status_code=503, detail="trip request could not be updated") from exc
+
+    return TripResponse.model_validate(record)
+
+
 @app.delete("/trips/{trip_id}", status_code=204)
 async def delete_trip(
     trip_id: UUID,
@@ -193,6 +222,45 @@ async def list_trip_options(
         raise HTTPException(status_code=503, detail="trip options could not be loaded") from exc
 
     return [OptionResponse.model_validate(record) for record in records]
+
+
+@app.patch(
+    "/trips/{trip_id}/options/{option_id}",
+    response_model=OptionResponse,
+    response_model_exclude_none=True,
+)
+async def update_trip_option(
+    trip_id: UUID,
+    option_id: UUID,
+    patch: OptionUpdate,
+    session: Annotated[AsyncSession, Depends(database_session)],
+) -> OptionResponse:
+    await _load_trip(trip_id, session)
+    try:
+        record = await session.get(TripOptionRecord, option_id)
+    except SQLAlchemyError as exc:
+        logger.exception("Failed to load option %s for trip %s", option_id, trip_id)
+        raise HTTPException(status_code=503, detail="trip option could not be loaded") from exc
+
+    if record is None or record.trip_id != trip_id:
+        raise HTTPException(status_code=404, detail="trip option not found")
+
+    updates = patch.model_dump(exclude_unset=True)
+    if "source_url" in updates and updates["source_url"] is not None:
+        updates["source_url"] = str(updates["source_url"])
+
+    for field_name, value in updates.items():
+        setattr(record, field_name, value)
+
+    try:
+        await session.commit()
+        await session.refresh(record)
+    except SQLAlchemyError as exc:
+        await session.rollback()
+        logger.exception("Failed to update option %s for trip %s", option_id, trip_id)
+        raise HTTPException(status_code=503, detail="trip option could not be updated") from exc
+
+    return OptionResponse.model_validate(record)
 
 
 @app.delete("/trips/{trip_id}/options/{option_id}", status_code=204)
