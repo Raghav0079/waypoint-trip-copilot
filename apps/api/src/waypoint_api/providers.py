@@ -1,7 +1,12 @@
+import asyncio
+import json
+import logging
 import os
 import re
+import time
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
+from threading import Lock
 from typing import Protocol
 from urllib.parse import quote
 
@@ -10,10 +15,53 @@ import httpx
 from waypoint_api.models import TripRecord
 from waypoint_api.schemas import Option, OptionSearchRequest, OptionSearchResponse
 
+logger = logging.getLogger(__name__)
+
 DEFAULT_AMADEUS_BASE_URL = "https://test.api.amadeus.com"
 DEFAULT_PROVIDER_TIMEOUT_SECONDS = 20.0
+_RETRYABLE_STATUS_CODES = frozenset({502, 503, 504})
+_MAX_ATTEMPTS = 2
+_RETRY_BACKOFF_SECONDS = 0.25
+_TOKEN_EXPIRY_BUFFER_SECONDS = 60.0
+_DEFAULT_TOKEN_TTL_SECONDS = 1740.0
+_SEARCH_CACHE_TTL_SECONDS = 300.0
+_SEARCH_CACHE_MAX_ENTRIES = 64
 
 _DURATION_RE = re.compile(r"^PT(?:(\d+)H)?(?:(\d+)M)?")
+
+_cache_lock = Lock()
+_token_cache: dict[tuple[str, str], tuple[str, float]] = {}
+_search_cache: dict[tuple[object, ...], tuple[OptionSearchResponse, float]] = {}
+
+
+def clear_provider_caches() -> None:
+    with _cache_lock:
+        _token_cache.clear()
+        _search_cache.clear()
+
+
+async def _request_with_retry(
+    client: httpx.AsyncClient,
+    method: str,
+    url: str,
+    **kwargs: object,
+) -> httpx.Response:
+    for attempt in range(_MAX_ATTEMPTS):
+        try:
+            if method == "POST":
+                response = await client.post(url, **kwargs)  # type: ignore[arg-type]
+            else:
+                response = await client.get(url, **kwargs)  # type: ignore[arg-type]
+        except (httpx.ConnectError, httpx.ReadTimeout):
+            if attempt + 1 < _MAX_ATTEMPTS:
+                await asyncio.sleep(_RETRY_BACKOFF_SECONDS * (attempt + 1))
+                continue
+            raise
+        if response.status_code in _RETRYABLE_STATUS_CODES and attempt + 1 < _MAX_ATTEMPTS:
+            await asyncio.sleep(_RETRY_BACKOFF_SECONDS * (attempt + 1))
+            continue
+        return response
+    raise RuntimeError("unreachable retry loop exit")
 
 
 class ProviderSearchError(RuntimeError):
@@ -200,8 +248,17 @@ class AmadeusOptionProvider:
         self.timeout_seconds = timeout_seconds
 
     async def _fetch_access_token(self, client: httpx.AsyncClient) -> str:
+        cache_key = (self.base_url, self.client_id)
+        now = time.monotonic()
+        with _cache_lock:
+            cached = _token_cache.get(cache_key)
+            if cached is not None and cached[1] > now:
+                return cached[0]
+
         try:
-            response = await client.post(
+            response = await _request_with_retry(
+                client,
+                "POST",
                 f"{self.base_url}/v1/security/oauth2/token",
                 data={
                     "grant_type": "client_credentials",
@@ -210,12 +267,23 @@ class AmadeusOptionProvider:
                 },
             )
             response.raise_for_status()
-            token = response.json().get("access_token")
+            payload = response.json()
+            token = payload.get("access_token")
+            expires_in = payload.get("expires_in")
         except (httpx.HTTPError, ValueError) as exc:
             raise ProviderSearchError("Amadeus authentication failed") from exc
 
         if not isinstance(token, str) or not token:
             raise ProviderSearchError("Amadeus authentication returned no token")
+
+        ttl = (
+            max(0.0, float(expires_in) - _TOKEN_EXPIRY_BUFFER_SECONDS)
+            if isinstance(expires_in, (int, float)) and not isinstance(expires_in, bool)
+            else _DEFAULT_TOKEN_TTL_SECONDS
+        )
+        if ttl > 0:
+            with _cache_lock:
+                _token_cache[cache_key] = (token, time.monotonic() + ttl)
         return token
 
     async def _search_flights(
@@ -240,7 +308,9 @@ class AmadeusOptionProvider:
             "max": str(request.max_results),
         }
         try:
-            response = await client.get(
+            response = await _request_with_retry(
+                client,
+                "GET",
                 f"{self.base_url}/v2/shopping/flight-offers",
                 headers={"Authorization": f"Bearer {token}"},
                 params=params,
@@ -314,7 +384,9 @@ class AmadeusOptionProvider:
 
         headers = {"Authorization": f"Bearer {token}"}
         try:
-            hotels_resp = await client.get(
+            hotels_resp = await _request_with_retry(
+                client,
+                "GET",
                 f"{self.base_url}/v1/reference-data/locations/hotels/by-city",
                 headers=headers,
                 params={"cityCode": request.destination_code},
@@ -337,7 +409,9 @@ class AmadeusOptionProvider:
             return []
 
         try:
-            offers_resp = await client.get(
+            offers_resp = await _request_with_retry(
+                client,
+                "GET",
                 f"{self.base_url}/v3/shopping/hotel-offers",
                 headers=headers,
                 params={
@@ -406,6 +480,34 @@ class AmadeusOptionProvider:
         trip: TripRecord,
         request: OptionSearchRequest,
     ) -> OptionSearchResponse:
+        cache_key = (
+            "amadeus",
+            self.base_url,
+            request.kind,
+            request.origin_code,
+            request.destination_code,
+            trip.start.isoformat(),
+            trip.end.isoformat(),
+            request.adults,
+            trip.currency,
+            request.max_results,
+        )
+        now = time.monotonic()
+        with _cache_lock:
+            cached = _search_cache.get(cache_key)
+            if cached is not None and cached[1] > now:
+                logger.info(
+                    json.dumps(
+                        {
+                            "event": "provider_search_cache_hit",
+                            "provider": "amadeus",
+                            "kind": request.kind,
+                        }
+                    )
+                )
+                return cached[0]
+
+        started = time.monotonic()
         async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
             token = await self._fetch_access_token(client)
             if request.kind == "flight":
@@ -413,7 +515,28 @@ class AmadeusOptionProvider:
             else:
                 options = await self._search_lodging(client, token, trip, request)
 
-        return OptionSearchResponse(provider="amadeus", is_live=True, options=options)
+        result = OptionSearchResponse(provider="amadeus", is_live=True, options=options)
+        with _cache_lock:
+            if len(_search_cache) >= _SEARCH_CACHE_MAX_ENTRIES:
+                expired = [k for k, (_, expires_at) in _search_cache.items() if expires_at <= now]
+                for key in expired:
+                    _search_cache.pop(key, None)
+                if len(_search_cache) >= _SEARCH_CACHE_MAX_ENTRIES:
+                    _search_cache.pop(next(iter(_search_cache)), None)
+            _search_cache[cache_key] = (result, time.monotonic() + _SEARCH_CACHE_TTL_SECONDS)
+
+        logger.info(
+            json.dumps(
+                {
+                    "event": "provider_search_completed",
+                    "provider": "amadeus",
+                    "kind": request.kind,
+                    "count": len(options),
+                    "duration_ms": round((time.monotonic() - started) * 1000, 1),
+                }
+            )
+        )
+        return result
 
 
 def get_option_provider() -> OptionProvider:

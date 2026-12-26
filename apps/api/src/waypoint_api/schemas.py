@@ -235,6 +235,7 @@ DraftNotes = Annotated[
 class ItineraryDraftRequest(StrictModel):
     selected_option_ids: list[CoercedUUID] = Field(default_factory=list, max_length=10)
     notes: DraftNotes | None = None
+    parent_draft_id: CoercedUUID | None = None
 
 
 class ItineraryDraftResponse(StrictModel):

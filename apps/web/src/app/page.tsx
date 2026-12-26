@@ -57,9 +57,13 @@ export default function Home() {
   const [savedTrip, setSavedTrip] = useState<TripResponse | null>(null);
   const [recentTrips, setRecentTrips] = useState<TripResponse[]>([]);
   const [tripsStatus, setTripsStatus] = useState<"loading" | "ready" | "unavailable">("loading");
+  const [slowWakeup, setSlowWakeup] = useState(false);
 
   useEffect(() => {
     let active = true;
+    const wakeupTimer = setTimeout(() => {
+      if (active) setSlowWakeup(true);
+    }, 3000);
 
     async function loadTrips() {
       try {
@@ -80,12 +84,16 @@ export default function Home() {
         }
       } catch {
         if (active) setTripsStatus("unavailable");
+      } finally {
+        clearTimeout(wakeupTimer);
+        if (active) setSlowWakeup(false);
       }
     }
 
     void loadTrips();
     return () => {
       active = false;
+      clearTimeout(wakeupTimer);
     };
   }, []);
 
@@ -323,7 +331,11 @@ export default function Home() {
       <section className="mt-10 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
         <h2 className="text-xl font-semibold">Saved trips</h2>
         {tripsStatus === "loading" && (
-          <p className="mt-3 text-sm text-slate-500">Loading saved trips...</p>
+          <p className="mt-3 text-sm text-slate-500">
+            {slowWakeup
+              ? "Waking up the API (free-tier cold starts can take 30–60 seconds)..."
+              : "Loading saved trips..."}
+          </p>
         )}
         {tripsStatus === "unavailable" && (
           <p className="mt-3 text-sm text-slate-500">

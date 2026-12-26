@@ -146,6 +146,7 @@ export const ItineraryDraftRequestSchema = z
   .object({
     selected_option_ids: z.array(TripIdSchema).max(10).default([]),
     notes: z.string().trim().min(1).max(500).optional(),
+    parent_draft_id: TripIdSchema.optional(),
   })
   .strict();
 

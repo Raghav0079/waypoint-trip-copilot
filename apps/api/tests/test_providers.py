@@ -12,6 +12,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from waypoint_api.main import app, database_session
 from waypoint_api.models import TripRecord
+from waypoint_api.providers import clear_provider_caches
+from waypoint_api.security import rate_limiter
+
+
+@pytest.fixture(autouse=True)
+def reset_caches_and_limits() -> AsyncIterator[None]:
+    clear_provider_caches()
+    rate_limiter.clear()
+    yield
+    clear_provider_caches()
+    rate_limiter.clear()
 
 
 @pytest.fixture

@@ -26,12 +26,16 @@ services:
       AMADEUS_CLIENT_ID: ${AMADEUS_CLIENT_ID:-}
       AMADEUS_CLIENT_SECRET: ${AMADEUS_CLIENT_SECRET:-}
       AMADEUS_BASE_URL: ${AMADEUS_BASE_URL:-https://test.api.amadeus.com}
-    command:
-      - sh
-      - -c
-      - alembic upgrade head && uvicorn waypoint_api.main:app --host 0.0.0.0 --port 8080
+      WAYPOINT_INTERNAL_TOKEN: ${WAYPOINT_INTERNAL_TOKEN:-}
+      WAYPOINT_RATE_LIMIT_PER_MINUTE: ${WAYPOINT_RATE_LIMIT_PER_MINUTE:-20}
     ports:
       - "8000:8080"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/readyz', timeout=3).read()"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+      start_period: 15s
     depends_on:
       db:
         condition: service_healthy
@@ -44,8 +48,10 @@ services:
       - "3000:8080"
     environment:
       WAYPOINT_API_URL: http://api:8080
+      WAYPOINT_INTERNAL_TOKEN: ${WAYPOINT_INTERNAL_TOKEN:-}
     depends_on:
-      - api
+      api:
+        condition: service_healthy
 
 volumes:
   postgres-data:

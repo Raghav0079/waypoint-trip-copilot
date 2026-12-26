@@ -1,5 +1,8 @@
+import asyncio
 import json
+import logging
 import os
+import time
 from dataclasses import dataclass
 from datetime import timedelta
 from decimal import Decimal
@@ -8,7 +11,7 @@ from typing import Literal
 import httpx
 from pydantic import Field, ValidationError
 
-from waypoint_api.models import TripOptionRecord, TripRecord
+from waypoint_api.models import ItineraryDraftRecord, TripOptionRecord, TripRecord
 from waypoint_api.schemas import (
     ItineraryAssumption,
     ItineraryDay,
@@ -16,9 +19,14 @@ from waypoint_api.schemas import (
     StrictModel,
 )
 
+logger = logging.getLogger(__name__)
+
 DEFAULT_NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
 DEFAULT_NVIDIA_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
 DEFAULT_NVIDIA_TIMEOUT_SECONDS = 45.0
+_RETRYABLE_STATUS_CODES = frozenset({502, 503, 504})
+_MAX_ATTEMPTS = 2
+_RETRY_BACKOFF_SECONDS = 0.25
 
 
 class ItineraryDraftingError(RuntimeError):
@@ -105,6 +113,7 @@ def _build_fallback_draft(
     trip: TripRecord,
     selected_options: list[TripOptionRecord],
     notes: str | None,
+    parent_draft: ItineraryDraftRecord | None = None,
 ) -> DraftResult:
     total_days = max(1, (trip.end - trip.start).days + 1)
     budget_summary, _ = _summarize_budget(trip, selected_options)
@@ -165,6 +174,8 @@ def _build_fallback_draft(
 
         if notes and day_num == 1:
             plan.append(f"User focus note applied: {notes}.")
+        if parent_draft is not None and day_num == 1:
+            plan.append(f"Refined from draft {str(parent_draft.id)[:8]}.")
 
         assumptions = [
             ItineraryAssumption(
@@ -206,10 +217,24 @@ def _build_messages(
     trip: TripRecord,
     selected_options: list[TripOptionRecord],
     notes: str | None,
+    parent_draft: ItineraryDraftRecord | None = None,
 ) -> list[dict[str, str]]:
     total_days = max(1, (trip.end - trip.start).days + 1)
     budget_summary, option_lines = _summarize_budget(trip, selected_options)
     options_block = "\n".join(option_lines) if option_lines else "- None selected"
+    refinement_block = ""
+    if parent_draft is not None:
+        previous_json = json.dumps(
+            {
+                "tradeoff_summary": parent_draft.tradeoff_summary,
+                "days": parent_draft.days,
+            },
+            ensure_ascii=False,
+        )
+        refinement_block = (
+            f"\n\nPrevious draft to refine (preserve unchanged parts unless notes or "
+            f"selected options require updates):\n{previous_json}"
+        )
 
     system_prompt = (
         "You are Waypoint, a careful trip-decision copilot. Draft a realistic day-by-day "
@@ -236,7 +261,7 @@ def _build_messages(
         f"- Constraints: {', '.join(trip.constraints) if trip.constraints else 'none'}\n"
         f"- Focus notes: {notes or 'none'}\n\n"
         f"Verified selected options:\n{options_block}\n\n"
-        f"Verified budget summary:\n{budget_summary}\n\n"
+        f"Verified budget summary:\n{budget_summary}{refinement_block}\n\n"
         f"Draft days 1 through {total_days} in JSON."
     )
     return [
@@ -245,14 +270,23 @@ def _build_messages(
     ]
 
 
+def _fallback_on_error_enabled() -> bool:
+    return os.getenv("NVIDIA_NIM_FALLBACK_ON_ERROR", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+    }
+
+
 async def draft_itinerary(
     trip: TripRecord,
     selected_options: list[TripOptionRecord],
     notes: str | None = None,
+    parent_draft: ItineraryDraftRecord | None = None,
 ) -> DraftResult:
     api_key = os.getenv("NVIDIA_API_KEY", "").strip()
     if not api_key:
-        return _build_fallback_draft(trip, selected_options, notes)
+        return _build_fallback_draft(trip, selected_options, notes, parent_draft=parent_draft)
 
     base_url = os.getenv("NVIDIA_NIM_BASE_URL", DEFAULT_NVIDIA_BASE_URL).strip().rstrip("/")
     model = os.getenv("NVIDIA_NIM_MODEL", DEFAULT_NVIDIA_MODEL).strip() or DEFAULT_NVIDIA_MODEL
@@ -264,7 +298,7 @@ async def draft_itinerary(
 
     payload: dict[str, object] = {
         "model": model,
-        "messages": _build_messages(trip, selected_options, notes),
+        "messages": _build_messages(trip, selected_options, notes, parent_draft=parent_draft),
         "temperature": 0.2,
         "max_tokens": 4096,
         "stream": False,
@@ -277,24 +311,75 @@ async def draft_itinerary(
         "Content-Type": "application/json",
     }
 
-    try:
-        async with httpx.AsyncClient(timeout=timeout_seconds) as client:
-            response = await client.post(
-                f"{base_url}/chat/completions",
-                headers=headers,
-                json=payload,
-            )
-            response.raise_for_status()
-            body = response.json()
-    except (httpx.HTTPError, ValueError) as exc:
-        raise ItineraryDraftingError("NVIDIA NIM request failed") from exc
+    started = time.monotonic()
+    body: dict[str, object] | None = None
+    last_error: Exception | None = None
 
     try:
-        content = body["choices"][0]["message"]["content"]
+        async with httpx.AsyncClient(timeout=timeout_seconds) as client:
+            for attempt in range(_MAX_ATTEMPTS):
+                try:
+                    response = await client.post(
+                        f"{base_url}/chat/completions",
+                        headers=headers,
+                        json=payload,
+                    )
+                    if (
+                        response.status_code in _RETRYABLE_STATUS_CODES
+                        and attempt + 1 < _MAX_ATTEMPTS
+                    ):
+                        await asyncio.sleep(_RETRY_BACKOFF_SECONDS * (attempt + 1))
+                        continue
+                    response.raise_for_status()
+                    parsed_body = response.json()
+                    if not isinstance(parsed_body, dict):
+                        raise ValueError("expected JSON object response")
+                    body = parsed_body
+                    break
+                except (httpx.ConnectError, httpx.ReadTimeout) as exc:
+                    last_error = exc
+                    if attempt + 1 < _MAX_ATTEMPTS:
+                        await asyncio.sleep(_RETRY_BACKOFF_SECONDS * (attempt + 1))
+                        continue
+                    raise
+                except (httpx.HTTPError, ValueError) as exc:
+                    last_error = exc
+                    raise
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.warning(
+            json.dumps(
+                {
+                    "event": "itinerary_draft_failed",
+                    "generator": "nvidia_nim",
+                    "model": model,
+                    "duration_ms": round((time.monotonic() - started) * 1000, 1),
+                    "error_type": type(exc).__name__,
+                    "fallback": _fallback_on_error_enabled(),
+                }
+            )
+        )
+        if _fallback_on_error_enabled():
+            return _build_fallback_draft(trip, selected_options, notes, parent_draft=parent_draft)
+        raise ItineraryDraftingError("NVIDIA NIM request failed") from (last_error or exc)
+
+    if body is None:
+        if _fallback_on_error_enabled():
+            return _build_fallback_draft(trip, selected_options, notes, parent_draft=parent_draft)
+        raise ItineraryDraftingError("NVIDIA NIM request failed")
+
+    try:
+        choices = body["choices"]
+        if not isinstance(choices, list) or not choices:
+            raise TypeError("missing choices")
+        content = choices[0]["message"]["content"]
     except (KeyError, IndexError, TypeError) as exc:
+        if _fallback_on_error_enabled():
+            return _build_fallback_draft(trip, selected_options, notes, parent_draft=parent_draft)
         raise ItineraryDraftingError("NVIDIA NIM returned an unexpected response shape") from exc
 
     if not isinstance(content, str) or not content.strip():
+        if _fallback_on_error_enabled():
+            return _build_fallback_draft(trip, selected_options, notes, parent_draft=parent_draft)
         raise ItineraryDraftingError("NVIDIA NIM returned empty content")
 
     cleaned = _strip_json_fences(content)
@@ -302,8 +387,21 @@ async def draft_itinerary(
         parsed_json = json.loads(cleaned)
         validated = _ItineraryLLMOutput.model_validate(parsed_json)
     except (json.JSONDecodeError, ValidationError) as exc:
+        if _fallback_on_error_enabled():
+            return _build_fallback_draft(trip, selected_options, notes, parent_draft=parent_draft)
         raise ItineraryDraftingError("NVIDIA NIM returned invalid itinerary JSON") from exc
 
+    logger.info(
+        json.dumps(
+            {
+                "event": "itinerary_draft_succeeded",
+                "generator": "nvidia_nim",
+                "model": model,
+                "duration_ms": round((time.monotonic() - started) * 1000, 1),
+                "refined": parent_draft is not None,
+            }
+        )
+    )
     return DraftResult(
         days=validated.days,
         tradeoff_summary=validated.tradeoff_summary,

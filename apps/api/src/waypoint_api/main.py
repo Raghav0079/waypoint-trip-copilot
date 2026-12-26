@@ -1,10 +1,13 @@
+import json
 import logging
-from collections.abc import AsyncIterator
+import time
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import Annotated
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -34,8 +37,15 @@ from waypoint_api.schemas import (
     TripResponse,
     TripUpdate,
 )
+from waypoint_api.security import (
+    INTERNAL_TOKEN_HEADER,
+    enforce_rate_limit,
+    get_internal_token,
+    is_internal_token_valid,
+)
 
 logger = logging.getLogger(__name__)
+_PUBLIC_PATHS = frozenset({"/healthz", "/readyz"})
 
 
 @asynccontextmanager
@@ -47,6 +57,45 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="Waypoint API", version="0.1.0", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def security_and_logging_middleware(
+    request: Request,
+    call_next: Callable[[Request], Awaitable[Response]],
+) -> Response:
+    request_id = request.headers.get("x-request-id", "").strip() or str(uuid4())
+    started = time.monotonic()
+
+    expected_token = get_internal_token()
+    if (
+        expected_token
+        and request.url.path not in _PUBLIC_PATHS
+        and not is_internal_token_valid(request.headers.get(INTERNAL_TOKEN_HEADER), expected_token)
+    ):
+        response: Response = JSONResponse(status_code=401, content={"detail": "unauthorized"})
+    else:
+        response = await call_next(request)
+
+    duration_ms = round((time.monotonic() - started) * 1000, 1)
+    response.headers["X-Request-ID"] = request_id
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+
+    logger.info(
+        json.dumps(
+            {
+                "event": "http_request",
+                "request_id": request_id,
+                "method": request.method,
+                "path": request.url.path,
+                "status": response.status_code,
+                "duration_ms": duration_ms,
+            }
+        )
+    )
+    return response
 
 
 async def database_session() -> AsyncIterator[AsyncSession]:
@@ -298,8 +347,10 @@ async def delete_trip_option(
 async def search_trip_options(
     trip_id: UUID,
     search_request: OptionSearchRequest,
+    request: Request,
     session: Annotated[AsyncSession, Depends(database_session)],
 ) -> OptionSearchResponse:
+    enforce_rate_limit(request, "options_search")
     trip = await _load_trip(trip_id, session)
     provider = get_option_provider()
     try:
@@ -320,9 +371,32 @@ async def search_trip_options(
 async def create_trip_itinerary(
     trip_id: UUID,
     draft_request: ItineraryDraftRequest,
+    request: Request,
     session: Annotated[AsyncSession, Depends(database_session)],
 ) -> ItineraryDraftResponse:
+    enforce_rate_limit(request, "itinerary_draft")
     trip = await _load_trip(trip_id, session)
+
+    parent_draft: ItineraryDraftRecord | None = None
+    if draft_request.parent_draft_id is not None:
+        try:
+            loaded_parent = await session.get(ItineraryDraftRecord, draft_request.parent_draft_id)
+        except SQLAlchemyError as exc:
+            logger.exception(
+                "Failed to load parent draft %s for trip %s",
+                draft_request.parent_draft_id,
+                trip_id,
+            )
+            raise HTTPException(
+                status_code=503,
+                detail="parent itinerary draft could not be loaded",
+            ) from exc
+        if loaded_parent is None or loaded_parent.trip_id != trip_id:
+            raise HTTPException(
+                status_code=422,
+                detail="parent_draft_id must belong to this trip",
+            )
+        parent_draft = loaded_parent
 
     deduped_ids = list(dict.fromkeys(draft_request.selected_option_ids))
     selected_options: list[TripOptionRecord] = []
@@ -350,7 +424,12 @@ async def create_trip_itinerary(
         selected_options = [by_id[option_id] for option_id in deduped_ids]
 
     try:
-        draft = await draft_itinerary(trip, selected_options, draft_request.notes)
+        draft = await draft_itinerary(
+            trip,
+            selected_options,
+            draft_request.notes,
+            parent_draft=parent_draft,
+        )
     except ItineraryDraftingError as exc:
         logger.exception("Failed to draft itinerary for trip %s", trip_id)
         raise HTTPException(

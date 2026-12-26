@@ -77,6 +77,62 @@ function buildDecisionBriefMarkdown(
   return lines.join("\n") + "\n";
 }
 
+function escapeIcsText(value: string): string {
+  return value
+    .replace(/\\/g, "\\\\")
+    .replace(/\r?\n/g, "\\n")
+    .replace(/;/g, "\\;")
+    .replace(/,/g, "\\,");
+}
+
+function addDaysIso(isoDate: string, daysToAdd: number): string {
+  const [year, month, day] = isoDate.split("-").map(Number);
+  const dt = new Date(Date.UTC(year, month - 1, day + daysToAdd));
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${dt.getUTCFullYear()}${pad(dt.getUTCMonth() + 1)}${pad(dt.getUTCDate())}`;
+}
+
+function buildIcsCalendar(
+  trip: TripResponse,
+  draft: ItineraryDraftResponse
+): string {
+  const stamp = new Date()
+    .toISOString()
+    .replace(/[-:]/g, "")
+    .replace(/\.\d{3}Z$/, "Z");
+  const lines = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//Waypoint Trip Copilot//EN",
+    "CALSCALE:GREGORIAN",
+  ];
+
+  for (const day of draft.days) {
+    const startCompact = addDaysIso(trip.start, day.day - 1);
+    const endCompact = addDaysIso(trip.start, day.day);
+    const descriptionParts = [...day.plan];
+    if (day.assumptions.length > 0) {
+      descriptionParts.push(
+        "Assumptions: " +
+          day.assumptions.map((a) => `${a.label}: ${a.detail}`).join("; ")
+      );
+    }
+    lines.push(
+      "BEGIN:VEVENT",
+      `UID:waypoint-${trip.id}-day-${day.day}-${draft.id}@waypoint.local`,
+      `DTSTAMP:${stamp}`,
+      `DTSTART;VALUE=DATE:${startCompact}`,
+      `DTEND;VALUE=DATE:${endCompact}`,
+      `SUMMARY:${escapeIcsText(`${trip.destination} - Day ${day.day}`)}`,
+      `DESCRIPTION:${escapeIcsText(descriptionParts.join("\n"))}`,
+      "END:VEVENT"
+    );
+  }
+
+  lines.push("END:VCALENDAR");
+  return lines.join("\r\n") + "\r\n";
+}
+
 export function TripItinerarySection({
   trip,
   options,
@@ -96,6 +152,7 @@ export function TripItinerarySection({
     initialItineraries[0]?.id ?? null
   );
   const [notes, setNotes] = useState("");
+  const [refineParentId, setRefineParentId] = useState<string | null>(null);
   const [isDrafting, setIsDrafting] = useState(false);
   const [deletingDraftId, setDeletingDraftId] = useState<string | null>(null);
   const [copiedBrief, setCopiedBrief] = useState(false);
@@ -159,6 +216,7 @@ export function TripItinerarySection({
     const payload = {
       selected_option_ids: selectedOptions.map((option) => option.id),
       ...(notes.trim() !== "" ? { notes: notes.trim() } : {}),
+      ...(refineParentId ? { parent_draft_id: refineParentId } : {}),
     };
 
     const parsedRequest = ItineraryDraftRequestSchema.safeParse(payload);
@@ -195,6 +253,7 @@ export function TripItinerarySection({
       setItineraries((current) => [created, ...current]);
       setActiveDraftId(created.id);
       setNotes("");
+      setRefineParentId(null);
     } catch (draftError) {
       console.error("Itinerary draft request failed", draftError);
       setError("Could not reach the trip service to draft an itinerary.");
@@ -221,6 +280,9 @@ export function TripItinerarySection({
       if (activeDraftId === draftId) {
         setActiveDraftId(next[0]?.id ?? null);
       }
+      if (refineParentId === draftId) {
+        setRefineParentId(null);
+      }
     } catch (deleteError) {
       console.error("Itinerary draft deletion failed", deleteError);
       setError("Could not reach the trip service to delete the draft.");
@@ -240,6 +302,21 @@ export function TripItinerarySection({
     const anchor = document.createElement("a");
     anchor.href = url;
     anchor.download = `waypoint-${slug || "trip"}-brief.md`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function downloadIcs(draft: ItineraryDraftResponse) {
+    const ics = buildIcsCalendar(trip, draft);
+    const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const slug = trip.destination
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "");
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `waypoint-${slug || "trip"}.ics`;
     anchor.click();
     URL.revokeObjectURL(url);
   }
@@ -297,15 +374,35 @@ export function TripItinerarySection({
         </div>
 
         <div>
-          <label className="text-sm font-medium" htmlFor="draft-notes">
-            Focus notes (optional)
-          </label>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="text-sm font-medium" htmlFor="draft-notes">
+              {refineParentId
+                ? "Refinement instructions"
+                : "Focus notes (optional)"}
+            </label>
+            {refineParentId && (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-blue-800">
+                Refining draft {refineParentId.slice(0, 8)}
+                <button
+                  className="text-blue-700 hover:text-blue-900"
+                  onClick={() => setRefineParentId(null)}
+                  type="button"
+                >
+                  &times;
+                </button>
+              </span>
+            )}
+          </div>
           <input
             className={fieldClassName}
             id="draft-notes"
             maxLength={500}
             onChange={(event) => setNotes(event.target.value)}
-            placeholder="e.g. Prioritize sunrise fort visits, keep evenings unscheduled"
+            placeholder={
+              refineParentId
+                ? "e.g. Make Day 2 lighter and keep evenings free"
+                : "e.g. Prioritize sunrise fort visits, keep evenings unscheduled"
+            }
             value={notes}
           />
         </div>
@@ -509,6 +606,16 @@ export function TripItinerarySection({
                   Drafted {new Date(activeDraft.created_at).toLocaleString()}
                 </span>
                 <button
+                  className="rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-800 hover:bg-blue-100"
+                  onClick={() => {
+                    setRefineParentId(activeDraft.id);
+                    document.getElementById("draft-notes")?.focus();
+                  }}
+                  type="button"
+                >
+                  Refine this draft
+                </button>
+                <button
                   className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
                   onClick={() => void copyMarkdown(activeDraft)}
                   type="button"
@@ -521,6 +628,20 @@ export function TripItinerarySection({
                   type="button"
                 >
                   Export .md
+                </button>
+                <button
+                  className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  onClick={() => downloadIcs(activeDraft)}
+                  type="button"
+                >
+                  Export .ics
+                </button>
+                <button
+                  className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  onClick={() => window.print()}
+                  type="button"
+                >
+                  Print / PDF
                 </button>
                 <button
                   className="text-xs font-medium text-red-700 hover:text-red-800 disabled:opacity-50"

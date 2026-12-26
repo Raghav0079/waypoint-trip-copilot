@@ -54,10 +54,12 @@ docker compose up --build
 ## Architecture Highlights
 
 ### API Structure
-- **Entry point**: `apps/api/src/waypoint_api/main.py` - FastAPI app with lifespan, health/ready endpoints, and `/trips` POST
-- **Models**: `models.py` - SQLAlchemy `TripRecord` with UUID PK, JSON columns for preferences/constraints
-- **Schemas**: `schemas.py` - Pydantic models with strict validation, custom validators for dates/money
-- **Database**: `database.py` - Async SQLAlchemy engine/session factory, `DATABASE_URL` from env
+- **Entry point**: `apps/api/src/waypoint_api/main.py` - FastAPI app with lifespan, security/request-ID logging middleware, health/ready endpoints, and CRUD/search/draft routes for `/trips`, `/options`, and `/itineraries` (including `PATCH` updates and `parent_draft_id` refinement)
+- **Security**: `security.py` - Constant-time `X-Waypoint-Token` verification (`WAYPOINT_INTERNAL_TOKEN`) and bounded in-memory sliding-window rate limiter (`WAYPOINT_RATE_LIMIT_PER_MINUTE`)
+- **Providers & Drafter**: `providers.py` (Amadeus OAuth token + 5-min TTL search cache + bounded retries + sandbox fallback) and `drafter.py` (NVIDIA NIM with bounded retries, optional `NVIDIA_NIM_FALLBACK_ON_ERROR`, explicit per-currency subtotals, and `parent_draft_id` refinement)
+- **Models**: `models.py` - SQLAlchemy records with UUID PK, JSON columns for preferences/constraints/days
+- **Schemas**: `schemas.py` - Strict Pydantic models with custom validators for dates/money/updates
+- **Database**: `database.py` - Async SQLAlchemy engine/session factory, `DATABASE_URL` normalization for Render/Neon/Supabase
 
 ### Web Structure
 - **App Router**: `apps/web/src/app/` - Next.js 16 with React 19
@@ -91,9 +93,12 @@ Run single test: `uv run --directory apps/api pytest apps/api/tests/test_trips.p
 | `NVIDIA_API_KEY` | API | Optional NVIDIA NIM API key (`nvapi-...`); falls back to deterministic baseline if unset |
 | `NVIDIA_NIM_MODEL` | API | Optional NVIDIA NIM model ID (default `nvidia/nemotron-3.5-lightning-30b-a3b`) |
 | `NVIDIA_NIM_BASE_URL` | API | Optional NVIDIA NIM base URL (default `https://integrate.api.nvidia.com/v1`) |
+| `NVIDIA_NIM_FALLBACK_ON_ERROR` | API | Optional (`true`/`false`, default `false`); falls back to deterministic baseline if NVIDIA NIM fails |
 | `AMADEUS_CLIENT_ID` | API | Optional Amadeus API key for live option lookup (falls back to sandbox quotes if unset) |
 | `AMADEUS_CLIENT_SECRET` | API | Optional Amadeus API secret for live option lookup |
 | `AMADEUS_BASE_URL` | API | Optional Amadeus base URL (default `https://test.api.amadeus.com`) |
+| `WAYPOINT_INTERNAL_TOKEN` | API & Web | Optional shared secret (`X-Waypoint-Token`) protecting non-health API routes; auto-generated on Render |
+| `WAYPOINT_RATE_LIMIT_PER_MINUTE` | API | Optional per-client rate limit for `/options/search` and `/itineraries` (default `20`) |
 | `POSTGRES_PASSWORD` | Docker Compose | Local DB password |
 | `POSTGRES_PORT` | Docker Compose | Local DB host port (default 5433) |
 | `WAYPOINT_API_URL` | Web | API base URL (default `http://127.0.0.1:8000`) |

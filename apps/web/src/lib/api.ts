@@ -21,6 +21,15 @@ export function getWaypointApiUrl(): string {
   return "http://127.0.0.1:8000";
 }
 
+function buildApiHeaders(extra?: HeadersInit): Headers {
+  const headers = new Headers(extra);
+  const internalToken = process.env.WAYPOINT_INTERNAL_TOKEN?.trim();
+  if (internalToken) {
+    headers.set("X-Waypoint-Token", internalToken);
+  }
+  return headers;
+}
+
 export async function proxyApiJson(
   path: string,
   init?: RequestInit
@@ -28,6 +37,7 @@ export async function proxyApiJson(
   try {
     const response = await fetch(`${getWaypointApiUrl()}${path}`, {
       ...init,
+      headers: buildApiHeaders(init?.headers),
       cache: "no-store",
     });
     if (response.status === 204) {
@@ -56,6 +66,7 @@ export async function fetchTripById(tripId: string): Promise<FetchTripResult> {
 
   try {
     const response = await fetch(`${getWaypointApiUrl()}/trips/${tripId}`, {
+      headers: buildApiHeaders(),
       cache: "no-store",
     });
     if (response.status === 404) {
@@ -101,6 +112,7 @@ export async function fetchTripOptions(
 
   try {
     const response = await fetch(`${getWaypointApiUrl()}/trips/${tripId}/options`, {
+      headers: buildApiHeaders(),
       cache: "no-store",
     });
     if (!response.ok) {
@@ -125,7 +137,7 @@ export async function fetchTripItineraries(
   try {
     const response = await fetch(
       `${getWaypointApiUrl()}/trips/${tripId}/itineraries`,
-      { cache: "no-store" }
+      { headers: buildApiHeaders(), cache: "no-store" }
     );
     if (!response.ok) {
       return null;

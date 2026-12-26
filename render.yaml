@@ -30,6 +30,10 @@ services:
         sync: false
       - key: AMADEUS_BASE_URL
         value: https://test.api.amadeus.com
+      - key: WAYPOINT_INTERNAL_TOKEN
+        generateValue: true
+      - key: WAYPOINT_RATE_LIMIT_PER_MINUTE
+        value: "20"
 
   - type: web
     name: waypoint-web
@@ -46,3 +50,8 @@ services:
           type: web
           name: waypoint-api
           envVarKey: RENDER_EXTERNAL_URL
+      - key: WAYPOINT_INTERNAL_TOKEN
+        fromService:
+          type: web
+          name: waypoint-api
+          envVarKey: WAYPOINT_INTERNAL_TOKEN

@@ -35,3 +35,11 @@ Phase 3 drafts day-by-day itineraries via NVIDIA NIM's OpenAI-compatible Chat Co
 ## 2026-12-21: Pluggable provider search with explicit live vs. sandbox labeling
 
 Phase 4 adds `POST /trips/{trip_id}/options/search` via a pluggable `OptionProvider` protocol (`AmadeusOptionProvider` when `AMADEUS_CLIENT_ID` and `AMADEUS_CLIENT_SECRET` are set, or `SandboxOptionProvider` locally). Search responses declare `provider` and `is_live` explicitly so sandbox reference quotes are never presented as live market pricing, and users review candidates before saving them to `trip_options`.
+
+## 2026-12-26: Single-workspace hardening with internal API token and rate limiting
+
+The live Render deployment shares a generated `WAYPOINT_INTERNAL_TOKEN` between `waypoint-web` and `waypoint-api` (`X-Waypoint-Token`, constant-time check) so non-health API endpoints reject direct unauthenticated requests, paired with bounded per-client rate limiting on `/options/search` and `/itineraries`, security response headers, and structured request-ID logging. Multi-user authentication is deferred until user accounts are requested.
+
+## 2026-12-26: Bounded retries, provider caching, and draft refinement without schema changes
+
+`AmadeusOptionProvider` caches OAuth tokens until expiry and search results for 5 minutes (preserving original `checked_at` provenance), and both provider and NVIDIA NIM calls retry once on transient `502`/`503`/`504` or connection/read timeout errors. Guided itinerary refinement accepts an optional `parent_draft_id` on `POST /trips/{trip_id}/itineraries` as drafting context without requiring a database migration, alongside `.ics` calendar and print/PDF exports on the web client.
